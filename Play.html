@@ -717,6 +717,73 @@ function maskColors(bytes, mask, width, height) {
   return { labels, colors };
 }
 
+function enclosedColor(points, bytes, width, height) {
+  const n = points.length;
+  if (n < 3) return null;
+  const edges = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < n; i += 1) {
+    let x0 = points[i][0];
+    let y0 = points[i][1];
+    const next = points[(i + 1) % n];
+    let x1 = next[0];
+    let y1 = next[1];
+    if (y0 === y1) continue;
+    if (y0 > y1) {
+      const swapX = x0;
+      const swapY = y0;
+      x0 = x1;
+      y0 = y1;
+      x1 = swapX;
+      y1 = swapY;
+    }
+    if (y0 < minY) minY = y0;
+    if (y1 > maxY) maxY = y1;
+    edges.push(x0, y0, x1, y1);
+  }
+  if (!edges.length) return null;
+  minY = Math.max(0, Math.ceil(minY));
+  maxY = Math.min(height - 1, Math.floor(maxY));
+  if (maxY < minY) return null;
+  const rows = new Array(maxY - minY + 1);
+  for (let i = 0; i < rows.length; i += 1) rows[i] = [];
+  for (let e = 0; e < edges.length; e += 4) {
+    const x0 = edges[e];
+    const y0 = edges[e + 1];
+    const x1 = edges[e + 2];
+    const y1 = edges[e + 3];
+    const yStart = Math.max(minY, Math.ceil(y0));
+    const yStop = Math.min(maxY, Math.ceil(y1) - 1);
+    const dy = y1 - y0;
+    for (let y = yStart; y <= yStop; y += 1) {
+      rows[y - minY].push(x0 + ((y - y0) / dy) * (x1 - x0));
+    }
+  }
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  let count = 0;
+  for (let y = minY; y <= maxY; y += 1) {
+    const xs = rows[y - minY];
+    if (xs.length < 2) continue;
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xStart = Math.max(0, Math.ceil(xs[k]));
+      const xStop = Math.min(width - 1, Math.floor(xs[k + 1]));
+      for (let x = xStart; x <= xStop; x += 1) {
+        const pixel = (y * width + x) * 4;
+        red += bytes[pixel];
+        green += bytes[pixel + 1];
+        blue += bytes[pixel + 2];
+        count += 1;
+      }
+    }
+  }
+  if (!count) return null;
+  return { color: [red / count, green / count, blue / count], area: count };
+}
+
 function loopColor(points, labels, colors, width) {
   let red = 0;
   let green = 0;
@@ -769,9 +836,11 @@ function contourLoops(luma, bytes, width, height) {
         if (y > maxY) maxY = y;
       }
       if (minY > height * 0.9 && maxY - minY < height * 0.06) continue;
+      const enclosed = enclosedColor(pts, bytes, width, height);
       loops.push({
         points: pts,
-        color: loopColor(pts, regions.labels, regions.colors, width)
+        color: enclosed ? enclosed.color : loopColor(pts, regions.labels, regions.colors, width),
+        area: enclosed ? enclosed.area : 0
       });
     }
   }
@@ -861,8 +930,10 @@ function fitLoops(loops) {
     const curve = fourier(sampled);
     if (!curve) continue;
     curve.color = loop.color;
+    curve.area = loop.area;
     curves.push(curve);
   }
+  curves.sort((a, b) => b.area - a.area);
   return curves;
 }
 
@@ -874,6 +945,29 @@ function lumaFromRgba(bytes, width, height) {
   return luma;
 }
 
+function addCurvePath(curve, k) {
+  const use = Math.min(k, curve.terms.length);
+  ctx.beginPath();
+  for (let s = 0; s <= DRAW_SAMPLES; s += 1) {
+    const t = (s % DRAW_SAMPLES) / DRAW_SAMPLES;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < use; i += 1) {
+      const term = curve.terms[i];
+      const ang = 2 * Math.PI * term.n * t;
+      const cs = Math.cos(ang);
+      const sn = Math.sin(ang);
+      re += term.re * cs - term.im * sn;
+      im += term.re * sn + term.im * cs;
+    }
+    const x = curve.cx + curve.scale * re;
+    const y = curve.cy + curve.scale * im;
+    if (s === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 function draw(k) {
   const entry = current();
   const curves = entry ? curvesOf[pictureId(entry)] || [] : [];
@@ -881,33 +975,18 @@ function draw(k) {
   ctx.fillRect(0, 0, board.width, board.height);
   if (!curves.length || !entry) return;
   const home = drawingHome(k, pictureTerms(entry));
+  for (let c = 0; c < curves.length; c += 1) {
+    const ink = strokeColor(curves[c].color || [255, 255, 255], home);
+    ctx.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
+    addCurvePath(curves[c], k);
+    ctx.fill();
+  }
   ctx.lineWidth = 1.25;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  ctx.strokeStyle = "#1c140e";
   for (let c = 0; c < curves.length; c += 1) {
-    const curve = curves[c];
-    const ink = strokeColor(curve.color || [28, 20, 14], home);
-    ctx.strokeStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
-    const use = Math.min(k, curve.terms.length);
-    ctx.beginPath();
-    for (let s = 0; s <= DRAW_SAMPLES; s += 1) {
-      const t = (s % DRAW_SAMPLES) / DRAW_SAMPLES;
-      let re = 0;
-      let im = 0;
-      for (let i = 0; i < use; i += 1) {
-        const term = curve.terms[i];
-        const ang = 2 * Math.PI * term.n * t;
-        const cs = Math.cos(ang);
-        const sn = Math.sin(ang);
-        re += term.re * cs - term.im * sn;
-        im += term.re * sn + term.im * cs;
-      }
-      const x = curve.cx + curve.scale * re;
-      const y = curve.cy + curve.scale * im;
-      if (s === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
+    addCurvePath(curves[c], k);
     ctx.stroke();
   }
 }
