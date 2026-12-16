@@ -363,14 +363,25 @@ function rebuildWrong() {
   }
 }
 
+function saturationFor(home) {
+  if (home <= 0) return 0;
+  if (home >= 1) return 1;
+  return 1 - Math.log(1 + 5 * (1 - home)) / Math.log(6);
+}
+
 function paint() {
   const dst = frameData.data;
+  const sat = mode === "pieces" ? saturationFor(1 - wrong.length / cells) : 1;
   for (let i = 0; i < cells; i += 1) {
     const source = at[i] * 4;
     const dest = i * 4;
-    dst[dest] = pixels[source];
-    dst[dest + 1] = pixels[source + 1];
-    dst[dest + 2] = pixels[source + 2];
+    const red = pixels[source];
+    const green = pixels[source + 1];
+    const blue = pixels[source + 2];
+    const gray = 0.299 * red + 0.587 * green + 0.114 * blue;
+    dst[dest] = gray + sat * (red - gray);
+    dst[dest + 1] = gray + sat * (green - gray);
+    dst[dest + 2] = gray + sat * (blue - gray);
     dst[dest + 3] = 255;
   }
   ctx.putImageData(frameData, 0, 0);
