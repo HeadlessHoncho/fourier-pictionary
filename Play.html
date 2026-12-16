@@ -951,14 +951,21 @@ document.getElementById("pieces").addEventListener("click", () => {
   setMode("pieces");
   show(index);
 });
-document.addEventListener("keydown", (event) => {
-  if (event.code !== "Space" || location.hash === "#add") return;
+function spaceTypes(event) {
   const tag = event.target && event.target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
+  return tag === "INPUT" || tag === "TEXTAREA";
+}
+
+function onSpace(event) {
+  if (event.code !== "Space" || spaceTypes(event)) return;
   event.preventDefault();
-  if (running) stop();
-  else play();
-});
+  if (event.type !== "keydown" || event.repeat || location.hash === "#add") return;
+  if (event.target && event.target.tagName === "BUTTON") event.target.blur();
+  play();
+}
+
+document.addEventListener("keydown", onSpace);
+document.addEventListener("keyup", onSpace);
 
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const MAX_SIDE = 480;
