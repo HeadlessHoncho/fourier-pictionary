@@ -1057,32 +1057,53 @@ function ensureCurve(curve, k) {
   curve.path = path;
 }
 
-function paintCurves(target, context, curves, k, total) {
+let sourceOf = {};
+function sourceCanvas(entry) {
+  const id = pictureId(entry);
+  if (sourceOf[id]) return sourceOf[id];
+  const bytes = base64ToBytes(entry.rgba);
+  const canvas = document.createElement("canvas");
+  canvas.width = entry.w;
+  canvas.height = entry.h;
+  canvas.getContext("2d").putImageData(new ImageData(bytes, entry.w, entry.h), 0, 0);
+  sourceOf[id] = canvas;
+  return canvas;
+}
+
+function paintCurves(target, context, curves, k, total, source) {
   const home = drawingHome(k, total);
-  const ground = strokeColor((curves && curves.background) || [255, 255, 255], home);
-  context.fillStyle = `rgb(${Math.round(ground[0])},${Math.round(ground[1])},${Math.round(ground[2])})`;
+  const sat = saturationFor(home);
+  context.globalAlpha = 1;
+  context.fillStyle = "#ffffff";
   context.fillRect(0, 0, target.width, target.height);
-  if (!curves || !curves.length) return;
-  for (let c = 0; c < curves.length; c += 1) {
-    const ink = strokeColor(curves[c].color || [255, 255, 255], home);
-    context.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
-    ensureCurve(curves[c], k);
-    context.fill(curves[c].path);
+  if (curves && curves.length) {
+    for (let c = 0; c < curves.length; c += 1) {
+      if (!curves[c].ink) continue;
+      const ink = strokeColor(curves[c].color || [255, 255, 255], home);
+      context.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
+      ensureCurve(curves[c], k);
+      context.fill(curves[c].path);
+    }
+    context.lineWidth = 1.25;
+    context.lineJoin = "round";
+    context.lineCap = "round";
+    context.strokeStyle = "#1c140e";
+    for (let c = 0; c < curves.length; c += 1) {
+      if (!curves[c].ink) continue;
+      context.stroke(curves[c].path);
+    }
   }
-  context.lineWidth = 1.25;
-  context.lineJoin = "round";
-  context.lineCap = "round";
-  context.strokeStyle = "#1c140e";
-  for (let c = 0; c < curves.length; c += 1) {
-    if (!curves[c].ink) continue;
-    context.stroke(curves[c].path);
+  if (source && sat > 0) {
+    context.globalAlpha = 0.1 * sat;
+    context.drawImage(source, 0, 0, target.width, target.height);
+    context.globalAlpha = 1;
   }
 }
 
 function draw(k) {
   const entry = current();
   const curves = entry ? curvesOf[pictureId(entry)] || [] : [];
-  paintCurves(board, ctx, curves, k, entry ? pictureTerms(entry) : 1);
+  paintCurves(board, ctx, curves, k, entry ? pictureTerms(entry) : 1, entry ? sourceCanvas(entry) : null);
 }
 
 function tickDrawing(now) {
@@ -1348,16 +1369,17 @@ function keptFrames(total) {
 // PNG blobs, one per kept frame. Revisit compression later. A lossless animated
 // WebP was about a third of this size, and a normal H.264 file about a tenth.
 // The color fade and the thin strokes are what a lossy file gives up.
-function renderSequence(curves, width, height, onFrame) {
+function renderSequence(curves, entry, onFrame) {
   const steps = keptFrames(500);
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = entry.w;
+  canvas.height = entry.h;
   const context = canvas.getContext("2d");
+  const source = sourceCanvas(entry);
   const blobs = [];
   const next = (index) => {
     if (index >= steps.length) return Promise.resolve(blobs);
-    paintCurves(canvas, context, curves, steps[index], 500);
+    paintCurves(canvas, context, curves, steps[index], 500, source);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png")).then((blob) => {
       if (!blob) throw new Error("png");
       blobs.push(blob);
@@ -1541,7 +1563,7 @@ async function stageImage(image) {
   drawing.height = entry.h;
   const drawingCtx = drawing.getContext("2d");
   const drawable = curves.length > 0;
-  if (drawable) paintCurves(drawing, drawingCtx, curves, 500, 500);
+  if (drawable) paintCurves(drawing, drawingCtx, curves, 500, 500, source);
   else {
     drawingCtx.fillStyle = "white";
     drawingCtx.fillRect(0, 0, entry.w, entry.h);
@@ -1601,7 +1623,7 @@ async function commitPending() {
     const make = item.box.checked && item.curves && item.curves.length;
     try {
       if (make) {
-        const blobs = await renderSequence(item.curves, item.entry.w, item.entry.h, (n, total) => {
+        const blobs = await renderSequence(item.curves, item.entry, (n, total) => {
           addStatus.textContent = `Creating the sequence, frame ${n} of ${total}.`;
         });
         item.entry.fourier = true;
