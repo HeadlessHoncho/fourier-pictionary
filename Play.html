@@ -25,15 +25,21 @@
   #gallery button[aria-pressed="false"] { opacity: 0.4; }
   #gallery canvas { width: 100%; height: 72px; background: white; }
   a { color: #9a3412; }
-  #add-view { max-width: 760px; }
+  #add-view { max-width: 980px; }
+  #add-view canvas { width: 100%; height: auto; max-height: 320px; }
   #add-view .drop { margin-top: 18px; background: white; border: 1px dashed #9a3412; padding: 22px; }
   #add-view .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
   #add-view input[type="number"] { font: inherit; width: 5em; padding: 6px 8px; border: 1px solid #c9b79a; }
   #add-view input[type="file"] { display: none; }
+  #add-view .pending { display: grid; gap: 14px; margin-top: 16px; }
+  #add-view .pending article { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: start; background: white; border: 1px solid #c9b79a; padding: 10px; }
+  #add-view .pending p { margin: 0; }
+  #add-view .pending label { grid-column: 1 / -1; }
   #add-view .added { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
   #add-view .added article { display: grid; gap: 6px; justify-items: center; background: white; border: 1px solid #c9b79a; padding: 8px; }
-  #add-view .added canvas { width: 100%; height: 88px; background: white; }
+  #add-view .added canvas { width: 100%; height: 88px; max-height: none; background: white; }
   #add-view .added button { background: #b5a48e; }
+  #add-view .added p { margin: 0; text-align: center; }
 </style>
 </head>
 <body>
@@ -62,16 +68,17 @@
   <p><a href="Add.html">Add pictures</a></p>
 </main>
 <main id="add-view" hidden>
-  <p>Choose a picture. It goes straight into the game. Set how many transformations it keeps before you choose it.</p>
+  <p>Choose a picture. A drawing at 500 transformations appears beside it. Leave the box checked to keep that sequence in the game. Clear it and the picture is only used in Pieces.</p>
   <p id="included"></p>
-  <label class="row">Transformations
-    <input id="terms" type="number" min="1" max="512" value="90">
-  </label>
   <div class="drop" id="drop">
     <p>Drop pictures here, or choose them.</p>
     <div class="row">
       <button id="pick-files" type="button">Choose pictures</button>
     </div>
+  </div>
+  <div class="pending" id="pending"></div>
+  <div class="row" id="commit-row" hidden>
+    <button id="commit-pending" type="button">Add to the game</button>
   </div>
   <p id="add-status">No pictures added from here yet.</p>
   <h2 id="added-heading" hidden>Pictures added on this computer</h2>
@@ -103,6 +110,7 @@ let index = 0;
 let mode = "pieces";
 let off = new Set();
 let curvesOf = {};
+let sequenceOf = {};
 let thumbs = {};
 let frame = 1;
 let running = false;
@@ -154,7 +162,10 @@ function current() {
 function rebuildDeck(preferPool) {
   deck = [];
   for (let i = 0; i < pictures.length; i += 1) {
-    if (!off.has(pictureId(pictures[i]))) deck.push(i);
+    const entry = pictures[i];
+    if (off.has(pictureId(entry))) continue;
+    if (mode === "drawing" && entry.fourier === false) continue;
+    deck.push(i);
   }
   if (!deck.length) {
     index = 0;
@@ -251,11 +262,31 @@ function describe() {
   }
   if (!entry) {
     whichEl.textContent = "";
-    statusEl.textContent = "Every picture is turned off.";
+    const anyOn = pictures.some((item) => !off.has(pictureId(item)));
+    statusEl.textContent = mode === "drawing" && anyOn
+      ? "No Fourier drawings are turned on."
+      : "Every picture is turned off.";
     return;
   }
   whichEl.textContent = `${index + 1} of ${deck.length}`;
   if (mode === "drawing") {
+    if (entry.fourier === true) {
+      const bitmaps = sequenceOf[pictureId(entry)];
+      if (bitmaps === undefined) {
+        statusEl.textContent = "Opening the sequence.";
+        return;
+      }
+      if (!bitmaps.length) {
+        statusEl.textContent = "This sequence could not be opened.";
+        return;
+      }
+      const step = keptFrames(500)[Math.min(bitmaps.length, Math.max(1, frame)) - 1];
+      if (running) statusEl.textContent = `Transformation ${step} of 500.`;
+      else if (paused) statusEl.textContent = `Paused. Transformation ${step} of 500.`;
+      else if (frame >= bitmaps.length) statusEl.textContent = "Held at 500 transformations.";
+      else statusEl.textContent = `Transformation ${step} of 500.`;
+      return;
+    }
     const total = pictureTerms(entry);
     const id = pictureId(entry);
     if (curvesOf[id] === undefined) {
@@ -1026,28 +1057,32 @@ function ensureCurve(curve, k) {
   curve.path = path;
 }
 
+function paintCurves(target, context, curves, k, total) {
+  const home = drawingHome(k, total);
+  const ground = strokeColor((curves && curves.background) || [255, 255, 255], home);
+  context.fillStyle = `rgb(${Math.round(ground[0])},${Math.round(ground[1])},${Math.round(ground[2])})`;
+  context.fillRect(0, 0, target.width, target.height);
+  if (!curves || !curves.length) return;
+  for (let c = 0; c < curves.length; c += 1) {
+    const ink = strokeColor(curves[c].color || [255, 255, 255], home);
+    context.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
+    ensureCurve(curves[c], k);
+    context.fill(curves[c].path);
+  }
+  context.lineWidth = 1.25;
+  context.lineJoin = "round";
+  context.lineCap = "round";
+  context.strokeStyle = "#1c140e";
+  for (let c = 0; c < curves.length; c += 1) {
+    if (!curves[c].ink) continue;
+    context.stroke(curves[c].path);
+  }
+}
+
 function draw(k) {
   const entry = current();
   const curves = entry ? curvesOf[pictureId(entry)] || [] : [];
-  const home = entry ? drawingHome(k, pictureTerms(entry)) : 0;
-  const ground = strokeColor(curves.background || [255, 255, 255], home);
-  ctx.fillStyle = `rgb(${Math.round(ground[0])},${Math.round(ground[1])},${Math.round(ground[2])})`;
-  ctx.fillRect(0, 0, board.width, board.height);
-  if (!curves.length || !entry) return;
-  for (let c = 0; c < curves.length; c += 1) {
-    const ink = strokeColor(curves[c].color || [255, 255, 255], home);
-    ctx.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
-    ensureCurve(curves[c], k);
-    ctx.fill(curves[c].path);
-  }
-  ctx.lineWidth = 1.25;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "#1c140e";
-  for (let c = 0; c < curves.length; c += 1) {
-    if (!curves[c].ink) continue;
-    ctx.stroke(curves[c].path);
-  }
+  paintCurves(board, ctx, curves, k, entry ? pictureTerms(entry) : 1);
 }
 
 function tickDrawing(now) {
@@ -1055,15 +1090,17 @@ function tickDrawing(now) {
   const entry = current();
   if (!entry) return;
   if (!lastTick) lastTick = now;
-  const total = pictureTerms(entry);
+  const sequenced = entry.fourier === true;
+  const total = sequenced ? keptFrames(500).length : pictureTerms(entry);
   if (now - lastTick < STEP_MS) {
     raf = requestAnimationFrame(tickDrawing);
     return;
   }
-  const steps = Math.max(1, Math.floor((now - lastTick) / STEP_MS));
-  lastTick += steps * STEP_MS;
-  frame = Math.min(total, frame + steps);
-  draw(frame);
+  const advanced = Math.max(1, Math.floor((now - lastTick) / STEP_MS));
+  lastTick += advanced * STEP_MS;
+  frame = Math.min(total, frame + advanced);
+  if (sequenced) paintSequence(entry);
+  else draw(frame);
   const finished = frame >= total;
   if (finished) halt();
   describe();
@@ -1083,6 +1120,27 @@ async function showDrawing(entry) {
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, entry.w, entry.h);
   const id = pictureId(entry);
+  if (entry.fourier === true) {
+    describe();
+    releaseSequences(id);
+    if (sequenceOf[id] === undefined) {
+      const blobs = await loadSequence(id);
+      if (mine !== job) return;
+      const bitmaps = [];
+      for (let i = 0; i < blobs.length; i += 1) {
+        bitmaps.push(await createImageBitmap(blobs[i]));
+        if (mine !== job) {
+          bitmaps.forEach((bitmap) => bitmap.close());
+          return;
+        }
+      }
+      sequenceOf[id] = bitmaps;
+    }
+    if (mine !== job) return;
+    paintSequence(entry);
+    describe();
+    return;
+  }
   describe();
   if (curvesOf[id] === undefined) {
     await yieldFrame();
@@ -1139,6 +1197,21 @@ function play() {
     return;
   }
   const id = pictureId(entry);
+  if (entry.fourier === true) {
+    const bitmaps = sequenceOf[id];
+    if (!bitmaps || !bitmaps.length) return;
+    if (running) return;
+    if (frame >= bitmaps.length) {
+      frame = 1;
+      paintSequence(entry);
+    }
+    running = true;
+    paused = false;
+    lastTick = 0;
+    describe();
+    raf = requestAnimationFrame(tickDrawing);
+    return;
+  }
   if (curvesOf[id] === undefined || !curvesOf[id].length) return;
   if (frame >= pictureTerms(entry)) frame = 1;
   if (running) return;
@@ -1167,16 +1240,24 @@ document.getElementById("pictures").addEventListener("click", () => {
   const open = galleryEl.classList.toggle("open");
   document.getElementById("pictures").setAttribute("aria-expanded", String(open));
 });
-document.getElementById("drawing").addEventListener("click", () => {
-  if (mode === "drawing") return;
-  setMode("drawing");
+function switchMode(next) {
+  if (mode === next) return;
+  const keep = current() ? pictures.indexOf(current()) : null;
+  setMode(next);
+  rebuildDeck(keep);
+  renderGallery();
+  if (!deck.length) {
+    halt();
+    setPlayEnabled(false);
+    describe();
+    return;
+  }
+  setPlayEnabled(true);
   show(index);
-});
-document.getElementById("pieces").addEventListener("click", () => {
-  if (mode === "pieces") return;
-  setMode("pieces");
-  show(index);
-});
+}
+
+document.getElementById("drawing").addEventListener("click", () => switchMode("drawing"));
+document.getElementById("pieces").addEventListener("click", () => switchMode("pieces"));
 function spaceTypes(event) {
   const tag = event.target && event.target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA";
@@ -1200,8 +1281,92 @@ const poolChannel = new BroadcastChannel("fourier-pictionary-pool");
 const addStatus = document.getElementById("add-status");
 const addedBox = document.getElementById("added");
 const addedHeading = document.getElementById("added-heading");
-const termsInput = document.getElementById("terms");
+const pendingBox = document.getElementById("pending");
 let started = false;
+let pending = [];
+let staging = false;
+let committing = false;
+
+function releaseSequences(exceptId) {
+  Object.keys(sequenceOf).forEach((id) => {
+    if (id === exceptId) return;
+    const bitmaps = sequenceOf[id];
+    if (bitmaps) bitmaps.forEach((bitmap) => bitmap.close());
+    delete sequenceOf[id];
+  });
+}
+
+function paintSequence(entry) {
+  const bitmaps = sequenceOf[pictureId(entry)] || [];
+  const bitmap = bitmaps[frame - 1];
+  if (!bitmap) return;
+  ctx.drawImage(bitmap, 0, 0, board.width, board.height);
+}
+
+function logPick(start, end, count, preferHigh) {
+  const used = new Set();
+  const picked = [];
+  for (let i = 0; i < count; i += 1) {
+    const t = count === 1 ? 0 : i / (count - 1);
+    let mark = Math.round(Math.exp(Math.log(start) + (Math.log(end) - Math.log(start)) * t));
+    if (i === 0) mark = start;
+    if (i === count - 1) mark = end;
+    if (used.has(mark) || mark < start || mark > end) {
+      let found = 0;
+      for (let delta = 1; !found && delta <= end - start; delta += 1) {
+        const lower = mark - delta;
+        const higher = mark + delta;
+        const order = preferHigh ? [higher, lower] : [lower, higher];
+        for (let c = 0; c < order.length; c += 1) {
+          const candidate = order[c];
+          if (candidate >= start && candidate <= end && !used.has(candidate)) {
+            found = candidate;
+            break;
+          }
+        }
+      }
+      mark = found || mark;
+    }
+    used.add(mark);
+    picked.push(mark);
+  }
+  picked.sort((a, b) => a - b);
+  return picked;
+}
+
+let kept500 = null;
+function keptFrames(total) {
+  if (total === 500 && kept500) return kept500;
+  const keep = Math.max(1, Math.round(total * 0.2));
+  const firstCount = Math.round(keep * 2 / 3);
+  const mid = Math.floor(total / 2);
+  const frames = logPick(1, mid, firstCount, false).concat(logPick(mid + 1, total, keep - firstCount, true));
+  if (total === 500) kept500 = frames;
+  return frames;
+}
+
+// PNG blobs, one per kept frame. Revisit compression later. A lossless animated
+// WebP was about a third of this size, and a normal H.264 file about a tenth.
+// The color fade and the thin strokes are what a lossy file gives up.
+function renderSequence(curves, width, height, onFrame) {
+  const steps = keptFrames(500);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  const blobs = [];
+  const next = (index) => {
+    if (index >= steps.length) return Promise.resolve(blobs);
+    paintCurves(canvas, context, curves, steps[index], 500);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png")).then((blob) => {
+      if (!blob) throw new Error("png");
+      blobs.push(blob);
+      if (onFrame) onFrame(index + 1, steps.length);
+      return yieldFrame().then(() => next(index + 1));
+    });
+  };
+  return next(0);
+}
 let fileAdded = [];
 
 function adding() {
@@ -1249,14 +1414,15 @@ function startGame() {
   if (started) return;
   started = true;
   loadOff();
+  setMode(location.hash === "#drawing" ? "drawing" : "pieces");
   rebuildDeck(null);
   renderGallery();
-  setMode(location.hash === "#drawing" ? "drawing" : "pieces");
   if (!deck.length) {
     setPlayEnabled(false);
     describe();
     return;
   }
+  setPlayEnabled(true);
   show(0);
 }
 
@@ -1330,20 +1496,73 @@ function renderAdder() {
     remove.type = "button";
     remove.textContent = "Remove";
     remove.addEventListener("click", async () => {
-      await forgetPicture(pictureId(entry));
-      fileAdded = fileAdded.filter((item) => pictureId(item) !== pictureId(entry));
+      const removed = pictureId(entry);
+      await forgetPicture(removed);
+      fileAdded = fileAdded.filter((item) => pictureId(item) !== removed);
+      const gone = sequenceOf[removed];
+      if (gone) gone.forEach((bitmap) => bitmap.close());
+      delete sequenceOf[removed];
       await applyStored();
       renderAdder();
       if (started) refreshGameKeepingPlace();
       notifyPool();
       addStatus.textContent = "Removed from the game.";
     });
-    card.append(thumbnail(entry), input, remove);
+    if (entry.fourier === true || entry.fourier === false) {
+      const note = document.createElement("p");
+      note.textContent = entry.fourier === true ? "Fourier sequence" : "Pieces only";
+      card.append(thumbnail(entry), note, remove);
+    } else {
+      card.append(thumbnail(entry), input, remove);
+    }
     addedBox.append(card);
   });
 }
 
-async function ingestFiles(fileList) {
+function updateCommit() {
+  const row = document.getElementById("commit-row");
+  const button = document.getElementById("commit-pending");
+  row.hidden = pending.length === 0;
+  button.disabled = staging || committing;
+}
+
+async function stageImage(image) {
+  const entry = raster(image, 500);
+  const bytes = base64ToBytes(entry.rgba);
+  const luma = lumaFromRgba(bytes, entry.w, entry.h);
+  const loops = contourLoops(luma, bytes, entry.w, entry.h);
+  const curves = fitLoops(loops);
+  const source = document.createElement("canvas");
+  source.width = entry.w;
+  source.height = entry.h;
+  source.getContext("2d").putImageData(new ImageData(bytes, entry.w, entry.h), 0, 0);
+  const drawing = document.createElement("canvas");
+  drawing.width = entry.w;
+  drawing.height = entry.h;
+  const drawingCtx = drawing.getContext("2d");
+  const drawable = curves.length > 0;
+  if (drawable) paintCurves(drawing, drawingCtx, curves, 500, 500);
+  else {
+    drawingCtx.fillStyle = "white";
+    drawingCtx.fillRect(0, 0, entry.w, entry.h);
+  }
+  const pictureCap = document.createElement("p");
+  pictureCap.textContent = "Picture";
+  const drawingCap = document.createElement("p");
+  drawingCap.textContent = drawable ? "500 transformations" : "No closed curves";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = drawable;
+  box.disabled = !drawable;
+  const label = document.createElement("label");
+  label.append(box, document.createTextNode(" create fourier sequence?"));
+  const card = document.createElement("article");
+  card.append(pictureCap, drawingCap, source, drawing, label);
+  pendingBox.append(card);
+  pending.push({ entry, curves, box });
+}
+
+async function stageFiles(fileList) {
   const files = Array.from(fileList || [])
     .filter((file) => IMAGE.test(file.name))
     .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
@@ -1351,26 +1570,67 @@ async function ingestFiles(fileList) {
     addStatus.textContent = "No pictures found.";
     return;
   }
-  const terms = pictureTerms({ terms: termsInput.value });
-  termsInput.value = String(terms);
-  let added = 0;
+  if (staging || committing) return;
+  staging = true;
+  updateCommit();
   for (let i = 0; i < files.length; i += 1) {
-    addStatus.textContent = `Adding picture ${i + 1} of ${files.length}.`;
+    addStatus.textContent = `Drawing preview ${i + 1} of ${files.length}.`;
+    await yieldFrame();
     try {
-      const entry = raster(await loadImage(files[i]), terms);
-      entry.addedAt = Date.now() + i;
-      await rememberPicture(entry);
-      added += 1;
+      await stageImage(await loadImage(files[i]));
     } catch (name) {
       addStatus.textContent = `Skipped a file that could not be read (${name}).`;
     }
   }
+  staging = false;
+  updateCommit();
+  if (pending.length) addStatus.textContent = "The drawing at 500 transformations is beside each picture.";
+}
+
+async function commitPending() {
+  if (!pending.length || committing || staging) return;
+  committing = true;
+  updateCommit();
+  const batch = pending.slice();
+  batch.forEach((item) => { item.box.disabled = true; });
+  let added = 0;
+  let sequences = 0;
+  for (let i = 0; i < batch.length; i += 1) {
+    const item = batch[i];
+    item.entry.addedAt = Date.now() + i;
+    const make = item.box.checked && item.curves && item.curves.length;
+    try {
+      if (make) {
+        const blobs = await renderSequence(item.curves, item.entry.w, item.entry.h, (n, total) => {
+          addStatus.textContent = `Creating the sequence, frame ${n} of ${total}.`;
+        });
+        item.entry.fourier = true;
+        item.entry.terms = 500;
+        await saveAdded(item.entry, blobs);
+        sequences += 1;
+      } else {
+        item.entry.fourier = false;
+        item.entry.terms = 90;
+        await saveAdded(item.entry, null);
+      }
+      item.curves = null;
+      added += 1;
+    } catch (error) {
+      addStatus.textContent = "A picture could not be saved.";
+    }
+  }
+  pending = [];
+  pendingBox.replaceChildren();
+  committing = false;
+  updateCommit();
   await applyStored();
   renderAdder();
   if (started) refreshGameKeepingPlace();
   notifyPool();
-  if (added) {
-    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}. They are in the game.`;
+  if (added && sequences) {
+    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}. ${sequences} Fourier sequence${sequences === 1 ? " is" : "s are"} in the game.`;
+  } else if (added) {
+    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"} for Pieces.`;
   }
 }
 
@@ -1406,12 +1666,10 @@ function filesInEntry(entry) {
 
 document.getElementById("pick-files").addEventListener("click", () => document.getElementById("files").click());
 document.getElementById("files").addEventListener("change", async (event) => {
-  await ingestFiles(event.target.files);
+  await stageFiles(event.target.files);
   event.target.value = "";
 });
-termsInput.addEventListener("change", () => {
-  termsInput.value = String(pictureTerms({ terms: termsInput.value }));
-});
+document.getElementById("commit-pending").addEventListener("click", () => commitPending());
 const drop = document.getElementById("drop");
 drop.addEventListener("dragover", (event) => event.preventDefault());
 drop.addEventListener("drop", async (event) => {
@@ -1419,11 +1677,11 @@ drop.addEventListener("drop", async (event) => {
   const items = event.dataTransfer.items ? Array.from(event.dataTransfer.items) : [];
   const entries = items.map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null)).filter(Boolean);
   if (!entries.length) {
-    ingestFiles(event.dataTransfer.files || []);
+    stageFiles(event.dataTransfer.files || []);
     return;
   }
   const groups = await Promise.all(entries.map(filesInEntry));
-  ingestFiles(groups.flat());
+  stageFiles(groups.flat());
 });
 poolChannel.onmessage = async () => {
   await applyStored();

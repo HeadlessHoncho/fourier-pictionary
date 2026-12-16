@@ -34,10 +34,16 @@ function loadAdded() {
 
 function picturesDatabase() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("fourier-pictionary-pictures", 1);
+    const request = indexedDB.open("fourier-pictionary-pictures", 2);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains("added")) {
-        request.result.createObjectStore("added", { keyPath: "id" });
+      const db = request.result;
+      if (!db.objectStoreNames.contains("added")) {
+        db.createObjectStore("added", { keyPath: "id" });
+      }
+      // Sequence frames live here, not on the picture record, so opening the
+      // game does not load every PNG. Revisit compression later; see renderSequence.
+      if (!db.objectStoreNames.contains("sequences")) {
+        db.createObjectStore("sequences", { keyPath: "id" });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -57,7 +63,7 @@ function storedPictures() {
   }));
 }
 
-function rememberPicture(entry) {
+function pictureRecord(entry) {
   const record = {
     id: pictureId(entry),
     w: entry.w,
@@ -66,17 +72,41 @@ function rememberPicture(entry) {
     rgba: entry.rgba,
     addedAt: entry.addedAt || Date.now(),
   };
+  if (entry.fourier === true || entry.fourier === false) record.fourier = entry.fourier;
+  return record;
+}
+
+function rememberPicture(entry) {
+  return saveAdded(entry);
+}
+
+function saveAdded(entry, blobs) {
+  const record = pictureRecord(entry);
   return picturesDatabase().then((db) => new Promise((resolve, reject) => {
-    const request = db.transaction("added", "readwrite").objectStore("added").put(record);
-    request.onsuccess = () => resolve(record);
+    const stores = blobs === undefined ? ["added"] : ["added", "sequences"];
+    const tx = db.transaction(stores, "readwrite");
+    tx.objectStore("added").put(record);
+    if (blobs) tx.objectStore("sequences").put({ id: record.id, frames: blobs });
+    else if (blobs === null) tx.objectStore("sequences").delete(record.id);
+    tx.oncomplete = () => resolve(record);
+    tx.onerror = () => reject(tx.error);
+  }));
+}
+
+function loadSequence(id) {
+  return picturesDatabase().then((db) => new Promise((resolve, reject) => {
+    const request = db.transaction("sequences").objectStore("sequences").get(id);
+    request.onsuccess = () => resolve((request.result && request.result.frames) || []);
     request.onerror = () => reject(request.error);
   }));
 }
 
 function forgetPicture(id) {
   return picturesDatabase().then((db) => new Promise((resolve, reject) => {
-    const request = db.transaction("added", "readwrite").objectStore("added").delete(id);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    const tx = db.transaction(["added", "sequences"], "readwrite");
+    tx.objectStore("added").delete(id);
+    tx.objectStore("sequences").delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   }));
 }
