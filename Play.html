@@ -993,27 +993,37 @@ function lumaFromRgba(bytes, width, height) {
   return luma;
 }
 
-function addCurvePath(curve, k) {
-  const use = Math.min(k, curve.terms.length);
-  ctx.beginPath();
-  for (let s = 0; s <= DRAW_SAMPLES; s += 1) {
-    const t = (s % DRAW_SAMPLES) / DRAW_SAMPLES;
-    let re = 0;
-    let im = 0;
-    for (let i = 0; i < use; i += 1) {
-      const term = curve.terms[i];
-      const ang = 2 * Math.PI * term.n * t;
+function ensureCurve(curve, k) {
+  const use = Math.min(Math.max(0, k), curve.terms.length);
+  if (curve.ready === use && curve.path) return;
+  if (curve.ready == null || curve.ready > use || !curve.xs) {
+    curve.xs = new Float64Array(DRAW_SAMPLES);
+    curve.ys = new Float64Array(DRAW_SAMPLES);
+    curve.ready = 0;
+    for (let s = 0; s < DRAW_SAMPLES; s += 1) {
+      curve.xs[s] = curve.cx;
+      curve.ys[s] = curve.cy;
+    }
+  }
+  for (let i = curve.ready; i < use; i += 1) {
+    const term = curve.terms[i];
+    const freq = 2 * Math.PI * term.n / DRAW_SAMPLES;
+    const re = term.re * curve.scale;
+    const im = term.im * curve.scale;
+    for (let s = 0; s < DRAW_SAMPLES; s += 1) {
+      const ang = freq * s;
       const cs = Math.cos(ang);
       const sn = Math.sin(ang);
-      re += term.re * cs - term.im * sn;
-      im += term.re * sn + term.im * cs;
+      curve.xs[s] += re * cs - im * sn;
+      curve.ys[s] += re * sn + im * cs;
     }
-    const x = curve.cx + curve.scale * re;
-    const y = curve.cy + curve.scale * im;
-    if (s === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
   }
-  ctx.closePath();
+  curve.ready = use;
+  const path = new Path2D();
+  path.moveTo(curve.xs[0], curve.ys[0]);
+  for (let s = 1; s < DRAW_SAMPLES; s += 1) path.lineTo(curve.xs[s], curve.ys[s]);
+  path.closePath();
+  curve.path = path;
 }
 
 function draw(k) {
@@ -1027,8 +1037,8 @@ function draw(k) {
   for (let c = 0; c < curves.length; c += 1) {
     const ink = strokeColor(curves[c].color || [255, 255, 255], home);
     ctx.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
-    addCurvePath(curves[c], k);
-    ctx.fill();
+    ensureCurve(curves[c], k);
+    ctx.fill(curves[c].path);
   }
   ctx.lineWidth = 1.25;
   ctx.lineJoin = "round";
@@ -1036,8 +1046,7 @@ function draw(k) {
   ctx.strokeStyle = "#1c140e";
   for (let c = 0; c < curves.length; c += 1) {
     if (!curves[c].ink) continue;
-    addCurvePath(curves[c], k);
-    ctx.stroke();
+    ctx.stroke(curves[c].path);
   }
 }
 
@@ -1047,21 +1056,18 @@ function tickDrawing(now) {
   if (!entry) return;
   if (!lastTick) lastTick = now;
   const total = pictureTerms(entry);
-  if (now - lastTick >= STEP_MS) {
-    const steps = Math.max(1, Math.floor((now - lastTick) / STEP_MS));
-    lastTick += steps * STEP_MS;
-    frame = Math.min(total, frame + steps);
-    if (frame >= total) {
-      frame = total;
-      draw(frame);
-      halt();
-      describe();
-      return;
-    }
+  if (now - lastTick < STEP_MS) {
+    raf = requestAnimationFrame(tickDrawing);
+    return;
   }
+  const steps = Math.max(1, Math.floor((now - lastTick) / STEP_MS));
+  lastTick += steps * STEP_MS;
+  frame = Math.min(total, frame + steps);
   draw(frame);
+  const finished = frame >= total;
+  if (finished) halt();
   describe();
-  raf = requestAnimationFrame(tickDrawing);
+  if (!finished) raf = requestAnimationFrame(tickDrawing);
 }
 
 function yieldFrame() {
