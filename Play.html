@@ -25,14 +25,23 @@
   #gallery button[aria-pressed="false"] { opacity: 0.4; }
   #gallery canvas { width: 100%; height: 72px; background: white; }
   a { color: #9a3412; }
+  #add-view { max-width: 760px; }
+  #add-view .drop { margin-top: 18px; background: white; border: 1px dashed #9a3412; padding: 22px; }
+  #add-view .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+  #add-view input[type="number"] { font: inherit; width: 5em; padding: 6px 8px; border: 1px solid #c9b79a; }
+  #add-view input[type="file"] { display: none; }
+  #add-view .added { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+  #add-view .added article { display: grid; gap: 6px; justify-items: center; background: white; border: 1px solid #c9b79a; padding: 8px; }
+  #add-view .added canvas { width: 100%; height: 88px; background: white; }
+  #add-view .added button { background: #b5a48e; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Fourier Pictionary</h1>
+  <h1 id="title">Fourier Pictionary</h1>
   <p id="which"></p>
 </header>
-<main>
+<main id="game-view">
   <div class="stage"><canvas id="board" class="pieces"></canvas></div>
   <p id="status"></p>
   <div class="controls">
@@ -51,6 +60,24 @@
   </div>
   <div id="gallery"></div>
   <p><a href="Add.html">Add pictures</a></p>
+</main>
+<main id="add-view" hidden>
+  <p>Choose a picture. It goes straight into the game. Set how many transformations it keeps before you choose it.</p>
+  <p id="included"></p>
+  <label class="row">Transformations
+    <input id="terms" type="number" min="1" max="512" value="90">
+  </label>
+  <div class="drop" id="drop">
+    <p>Drop pictures here, or choose them.</p>
+    <div class="row">
+      <button id="pick-files" type="button">Choose pictures</button>
+    </div>
+  </div>
+  <p id="add-status">No pictures added from here yet.</p>
+  <h2 id="added-heading" hidden>Pictures added on this computer</h2>
+  <div class="added" id="added"></div>
+  <p><a href="Play.html">Open the game</a></p>
+  <input id="files" type="file" accept="image/*" multiple>
 </main>
 <script src="resources/pool.js"></script>
 <script src="resources/pack.js"></script>
@@ -914,7 +941,7 @@ document.getElementById("pieces").addEventListener("click", () => {
   show(index);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.code !== "Space") return;
+  if (event.code !== "Space" || location.hash === "#add") return;
   const tag = event.target && event.target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
   event.preventDefault();
@@ -922,19 +949,257 @@ document.addEventListener("keydown", (event) => {
   else play();
 });
 
-loadAdded().then(() => {
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const MAX_SIDE = 480;
+const poolChannel = new BroadcastChannel("fourier-pictionary-pool");
+const addStatus = document.getElementById("add-status");
+const addedBox = document.getElementById("added");
+const addedHeading = document.getElementById("added-heading");
+const termsInput = document.getElementById("terms");
+let started = false;
+let fileAdded = [];
+
+function adding() {
+  return location.hash === "#add";
+}
+
+function applyView() {
+  document.getElementById("game-view").hidden = adding();
+  document.getElementById("add-view").hidden = !adding();
+  document.getElementById("which").hidden = adding();
+  document.getElementById("title").textContent = adding() ? "Add pictures" : "Fourier Pictionary";
+  document.title = adding() ? "Add pictures" : "Fourier Pictionary";
+}
+
+async function applyStored() {
+  const stored = await storedPictures();
+  const map = new Map();
+  fileAdded.forEach((entry) => map.set(pictureId(entry), entry));
+  stored.forEach((entry) => map.set(entry.id || pictureId(entry), entry));
+  window.ADDED = [...map.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
   pictures = gamePool();
+}
+
+function notifyPool() {
+  poolChannel.postMessage("changed");
+}
+
+function refreshGameKeepingPlace() {
+  const keepId = current() ? pictureId(current()) : null;
+  const poolIndex = keepId ? pictures.findIndex((entry) => pictureId(entry) === keepId) : null;
+  rebuildDeck(poolIndex);
+  renderGallery();
+  if (!deck.length) {
+    halt();
+    setPlayEnabled(false);
+    describe();
+    return;
+  }
+  setPlayEnabled(true);
+  if (!keepId || pictureId(current()) !== keepId) show(index);
+  else describe();
+}
+
+function startGame() {
+  if (started) return;
+  started = true;
   loadOff();
   rebuildDeck(null);
   renderGallery();
-  const wantDrawing = location.hash === "#drawing";
-  setMode(wantDrawing ? "drawing" : "pieces");
+  setMode(location.hash === "#drawing" ? "drawing" : "pieces");
   if (!deck.length) {
     setPlayEnabled(false);
     describe();
     return;
   }
   show(0);
+}
+
+function bytesToBase64(bytes) {
+  let text = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    text += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(text);
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(file.name);
+    };
+    image.src = url;
+  });
+}
+
+function raster(image, terms) {
+  const long = Math.max(image.naturalWidth, image.naturalHeight);
+  const scale = long > MAX_SIDE ? MAX_SIDE / long : 1;
+  const w = Math.max(2, Math.round(image.naturalWidth * scale));
+  const h = Math.max(2, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, w, h);
+  context.drawImage(image, 0, 0, w, h);
+  return {
+    w,
+    h,
+    terms: pictureTerms({ terms }),
+    rgba: bytesToBase64(context.getImageData(0, 0, w, h).data),
+  };
+}
+
+function renderAdder() {
+  const included = (window.PACK || []).length;
+  document.getElementById("included").textContent = included
+    ? `${included} included pictures are already in the game, at 90 transformations.`
+    : "";
+  addedBox.replaceChildren();
+  const extras = window.ADDED || [];
+  addedHeading.hidden = extras.length === 0;
+  extras.forEach((entry) => {
+    const card = document.createElement("article");
+    const input = document.createElement("input");
+    input.type = "number";
+    input.min = "1";
+    input.max = "512";
+    input.value = String(pictureTerms(entry));
+    input.addEventListener("change", async () => {
+      entry.terms = pictureTerms({ terms: input.value });
+      input.value = String(entry.terms);
+      await rememberPicture(entry);
+      notifyPool();
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", async () => {
+      await forgetPicture(pictureId(entry));
+      fileAdded = fileAdded.filter((item) => pictureId(item) !== pictureId(entry));
+      await applyStored();
+      renderAdder();
+      if (started) refreshGameKeepingPlace();
+      notifyPool();
+      addStatus.textContent = "Removed from the game.";
+    });
+    card.append(thumbnail(entry), input, remove);
+    addedBox.append(card);
+  });
+}
+
+async function ingestFiles(fileList) {
+  const files = Array.from(fileList || [])
+    .filter((file) => IMAGE.test(file.name))
+    .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name));
+  if (!files.length) {
+    addStatus.textContent = "No pictures found.";
+    return;
+  }
+  const terms = pictureTerms({ terms: termsInput.value });
+  termsInput.value = String(terms);
+  let added = 0;
+  for (let i = 0; i < files.length; i += 1) {
+    addStatus.textContent = `Adding picture ${i + 1} of ${files.length}.`;
+    try {
+      const entry = raster(await loadImage(files[i]), terms);
+      entry.addedAt = Date.now() + i;
+      await rememberPicture(entry);
+      added += 1;
+    } catch (name) {
+      addStatus.textContent = `Skipped a file that could not be read (${name}).`;
+    }
+  }
+  await applyStored();
+  renderAdder();
+  if (started) refreshGameKeepingPlace();
+  notifyPool();
+  if (added) {
+    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}. They are in the game.`;
+  }
+}
+
+function filesInEntry(entry) {
+  return new Promise((resolve) => {
+    if (!entry) {
+      resolve([]);
+      return;
+    }
+    if (entry.isFile) {
+      entry.file((file) => resolve([file]), () => resolve([]));
+      return;
+    }
+    if (!entry.isDirectory) {
+      resolve([]);
+      return;
+    }
+    const reader = entry.createReader();
+    const nested = [];
+    const readBatch = () => {
+      reader.readEntries((entries) => {
+        if (!entries.length) {
+          Promise.all(nested.map(filesInEntry)).then((groups) => resolve(groups.flat()));
+          return;
+        }
+        nested.push(...entries);
+        readBatch();
+      }, () => resolve([]));
+    };
+    readBatch();
+  });
+}
+
+document.getElementById("pick-files").addEventListener("click", () => document.getElementById("files").click());
+document.getElementById("files").addEventListener("change", async (event) => {
+  await ingestFiles(event.target.files);
+  event.target.value = "";
+});
+termsInput.addEventListener("change", () => {
+  termsInput.value = String(pictureTerms({ terms: termsInput.value }));
+});
+const drop = document.getElementById("drop");
+drop.addEventListener("dragover", (event) => event.preventDefault());
+drop.addEventListener("drop", async (event) => {
+  event.preventDefault();
+  const items = event.dataTransfer.items ? Array.from(event.dataTransfer.items) : [];
+  const entries = items.map((item) => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null)).filter(Boolean);
+  if (!entries.length) {
+    ingestFiles(event.dataTransfer.files || []);
+    return;
+  }
+  const groups = await Promise.all(entries.map(filesInEntry));
+  ingestFiles(groups.flat());
+});
+poolChannel.onmessage = async () => {
+  await applyStored();
+  if (adding()) renderAdder();
+  if (started) refreshGameKeepingPlace();
+};
+window.addEventListener("hashchange", () => {
+  applyView();
+  if (!adding() && !started) startGame();
+});
+
+loadAdded().then(async () => {
+  fileAdded = (window.ADDED || []).slice();
+  try {
+    await applyStored();
+  } catch (error) {
+    pictures = gamePool();
+  }
+  applyView();
+  if (adding()) renderAdder();
+  else startGame();
 });
 </script>
 </body>

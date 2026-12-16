@@ -31,3 +31,52 @@ function loadAdded() {
     document.body.appendChild(script);
   });
 }
+
+function picturesDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("fourier-pictionary-pictures", 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains("added")) {
+        request.result.createObjectStore("added", { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function storedPictures() {
+  return picturesDatabase().then((db) => new Promise((resolve, reject) => {
+    const request = db.transaction("added").objectStore("added").getAll();
+    request.onsuccess = () => {
+      const rows = request.result || [];
+      rows.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+      resolve(rows);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+}
+
+function rememberPicture(entry) {
+  const record = {
+    id: pictureId(entry),
+    w: entry.w,
+    h: entry.h,
+    terms: pictureTerms(entry),
+    rgba: entry.rgba,
+    addedAt: entry.addedAt || Date.now(),
+  };
+  return picturesDatabase().then((db) => new Promise((resolve, reject) => {
+    const request = db.transaction("added", "readwrite").objectStore("added").put(record);
+    request.onsuccess = () => resolve(record);
+    request.onerror = () => reject(request.error);
+  }));
+}
+
+function forgetPicture(id) {
+  return picturesDatabase().then((db) => new Promise((resolve, reject) => {
+    const request = db.transaction("added", "readwrite").objectStore("added").delete(id);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  }));
+}
