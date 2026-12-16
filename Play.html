@@ -804,6 +804,49 @@ function loopColor(points, labels, colors, width) {
   return [red / count, green / count, blue / count];
 }
 
+function negativeSpace(blurred, bytes, width, height, level) {
+  const mask = new Uint8Array(blurred.length);
+  for (let i = 0; i < blurred.length; i += 1) mask[i] = blurred[i] > level ? 1 : 0;
+  const regions = maskColors(bytes, mask, width, height);
+  const totals = new Int32Array(regions.colors.length);
+  const touches = new Uint8Array(regions.colors.length);
+  let largest = -1;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const id = regions.labels[y * width + x];
+      if (id < 0) continue;
+      totals[id] += 1;
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) touches[id] = 1;
+    }
+  }
+  for (let id = 0; id < totals.length; id += 1) {
+    if (touches[id] && (largest < 0 || totals[id] > totals[largest])) largest = id;
+  }
+  const loops = [];
+  for (let id = 0; id < totals.length; id += 1) {
+    if (totals[id] < 48 || id === largest) continue;
+    const piece = new Uint8Array(blurred.length);
+    for (let i = 0; i < regions.labels.length; i += 1) {
+      if (regions.labels[i] === id) piece[i] = 1;
+    }
+    const found = eulerPieces(boundary(piece, width, height), width, height);
+    for (let p = 0; p < found.length; p += 1) {
+      const pts = found[p];
+      const enclosed = enclosedColor(pts, bytes, width, height);
+      if (!enclosed) continue;
+      if (enclosed.area < totals[id] * 0.5 || enclosed.area > totals[id] * 1.35) continue;
+      loops.push({
+        points: pts,
+        color: regions.colors[id].slice(),
+        area: enclosed.area,
+        ink: false
+      });
+    }
+  }
+  const background = largest >= 0 ? regions.colors[largest].slice() : [255, 255, 255];
+  return { background, loops };
+}
+
 function contourLoops(luma, bytes, width, height) {
   const blurred = boxBlur(luma, width, height);
   const subject = [];
@@ -844,6 +887,9 @@ function contourLoops(luma, bytes, width, height) {
       });
     }
   }
+  const space = negativeSpace(blurred, bytes, width, height, levels[levels.length - 1]);
+  for (let i = 0; i < space.loops.length; i += 1) loops.push(space.loops[i]);
+  loops.background = space.background;
   return loops;
 }
 
@@ -930,10 +976,12 @@ function fitLoops(loops) {
     const curve = fourier(sampled);
     if (!curve) continue;
     curve.color = loop.color;
-    curve.area = loop.area;
+    curve.area = loop.area || 0;
+    curve.ink = loop.ink !== false;
     curves.push(curve);
   }
   curves.sort((a, b) => b.area - a.area);
+  curves.background = loops.background || [255, 255, 255];
   return curves;
 }
 
@@ -971,10 +1019,11 @@ function addCurvePath(curve, k) {
 function draw(k) {
   const entry = current();
   const curves = entry ? curvesOf[pictureId(entry)] || [] : [];
-  ctx.fillStyle = "white";
+  const home = entry ? drawingHome(k, pictureTerms(entry)) : 0;
+  const ground = strokeColor(curves.background || [255, 255, 255], home);
+  ctx.fillStyle = `rgb(${Math.round(ground[0])},${Math.round(ground[1])},${Math.round(ground[2])})`;
   ctx.fillRect(0, 0, board.width, board.height);
   if (!curves.length || !entry) return;
-  const home = drawingHome(k, pictureTerms(entry));
   for (let c = 0; c < curves.length; c += 1) {
     const ink = strokeColor(curves[c].color || [255, 255, 255], home);
     ctx.fillStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
@@ -986,6 +1035,7 @@ function draw(k) {
   ctx.lineCap = "round";
   ctx.strokeStyle = "#1c140e";
   for (let c = 0; c < curves.length; c += 1) {
+    if (!curves[c].ink) continue;
     addCurvePath(curves[c], k);
     ctx.stroke();
   }
