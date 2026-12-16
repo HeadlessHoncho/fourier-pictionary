@@ -17,12 +17,15 @@
   ul { padding-left: 1.2em; }
   li { margin: 4px 0; }
   input[type="file"] { display: none; }
+  .nav { display: flex; gap: 16px; }
+  .nav a { color: #9a3412; }
 </style>
 </head>
 <body>
 <main>
   <h1>Fourier Pictionary</h1>
   <p>Choose a folder or a set of pictures. Each one is reduced to a grid of about 256 pieces on the long side. Save the result as <code>resources/pack.js</code>, next to Play.html, then open Play.html.</p>
+  <p class="nav"><a href="Play.html">Play</a> <a href="Animate.html">Fourier animation</a></p>
   <div class="drop" id="drop">
     <p>Drop pictures here, or choose them below. A folder includes the pictures inside it.</p>
     <div class="controls">

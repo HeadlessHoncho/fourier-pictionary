@@ -8,4 +8,6 @@ Previous and Next move through the pack. Play starts the restore, and starts a n
 
 The included pack has six public-domain pictures. Credits are in `CREDITS.md`. The MIT license covers the code only.
 
-`fourier/fourier_line.py` turns an image into closed curves and a Fourier series. The player does not use it yet. It needs Python 3, numpy, and Pillow.
+`Animate.html` draws the same pictures as closed curves, one Fourier series each. Choose how many transformations to keep. Play steps from one transformation up to that number and holds the last frame. It can use the included pictures or a folder of your own.
+
+`fourier/fourier_line.py` is the same contour process. It needs Python 3, numpy, and Pillow.
