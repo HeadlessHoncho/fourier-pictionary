@@ -369,6 +369,22 @@ function saturationFor(home) {
   return 1 - Math.log(1 + 5 * (1 - home)) / Math.log(6);
 }
 
+function drawingHome(k, total) {
+  if (total <= 1) return 1;
+  const step = Math.min(total, Math.max(1, k));
+  return (step - 1) / (total - 1);
+}
+
+function strokeColor(color, home) {
+  const sat = saturationFor(home);
+  const gray = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2];
+  return [
+    gray + sat * (color[0] - gray),
+    gray + sat * (color[1] - gray),
+    gray + sat * (color[2] - gray)
+  ];
+}
+
 function paint() {
   const dst = frameData.data;
   const sat = mode === "pieces" ? saturationFor(1 - wrong.length / cells) : 1;
@@ -656,7 +672,72 @@ function eulerPieces(mask, width, height) {
   return pieces;
 }
 
-function contourLoops(luma, width, height) {
+function maskColors(bytes, mask, width, height) {
+  const labels = new Int32Array(mask.length);
+  labels.fill(-1);
+  const colors = [];
+  const stack = [];
+  for (let start = 0; start < mask.length; start += 1) {
+    if (!mask[start] || labels[start] !== -1) continue;
+    const id = colors.length;
+    let red = 0;
+    let green = 0;
+    let blue = 0;
+    let count = 0;
+    labels[start] = id;
+    stack.push(start);
+    while (stack.length) {
+      const i = stack.pop();
+      const pixel = i * 4;
+      red += bytes[pixel];
+      green += bytes[pixel + 1];
+      blue += bytes[pixel + 2];
+      count += 1;
+      const y = Math.floor(i / width);
+      const x = i - y * width;
+      if (y > 0 && mask[i - width] && labels[i - width] === -1) {
+        labels[i - width] = id;
+        stack.push(i - width);
+      }
+      if (y + 1 < height && mask[i + width] && labels[i + width] === -1) {
+        labels[i + width] = id;
+        stack.push(i + width);
+      }
+      if (x > 0 && mask[i - 1] && labels[i - 1] === -1) {
+        labels[i - 1] = id;
+        stack.push(i - 1);
+      }
+      if (x + 1 < width && mask[i + 1] && labels[i + 1] === -1) {
+        labels[i + 1] = id;
+        stack.push(i + 1);
+      }
+    }
+    colors.push([red / count, green / count, blue / count]);
+  }
+  return { labels, colors };
+}
+
+function loopColor(points, labels, colors, width) {
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  let count = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const x = points[i][0];
+    const y = points[i][1];
+    const id = labels[y * width + x];
+    if (id < 0) continue;
+    const color = colors[id];
+    red += color[0];
+    green += color[1];
+    blue += color[2];
+    count += 1;
+  }
+  if (!count) return [28, 20, 14];
+  return [red / count, green / count, blue / count];
+}
+
+function contourLoops(luma, bytes, width, height) {
   const blurred = boxBlur(luma, width, height);
   const subject = [];
   for (let i = 0; i < blurred.length; i += 1) if (blurred[i] < 235) subject.push(blurred[i]);
@@ -667,6 +748,7 @@ function contourLoops(luma, width, height) {
     const level = levels[levelIndex];
     const mask = new Uint8Array(width * height);
     for (let i = 0; i < blurred.length; i += 1) mask[i] = blurred[i] <= level ? 1 : 0;
+    const regions = maskColors(bytes, mask, width, height);
     const edge = boundary(mask, width, height);
     for (let x = 0; x < width; x += 1) {
       edge[x] = 0;
@@ -687,7 +769,10 @@ function contourLoops(luma, width, height) {
         if (y > maxY) maxY = y;
       }
       if (minY > height * 0.9 && maxY - minY < height * 0.06) continue;
-      loops.push(pts);
+      loops.push({
+        points: pts,
+        color: loopColor(pts, regions.labels, regions.colors, width)
+      });
     }
   }
   return loops;
@@ -769,11 +854,14 @@ function fourier(pts) {
 function fitLoops(loops) {
   const curves = [];
   for (let i = 0; i < loops.length; i += 1) {
-    const count = Math.max(64, Math.min(512, loops[i].length));
-    const sampled = resampleClosed(smoothClosed(loops[i]), count);
+    const loop = loops[i];
+    const count = Math.max(64, Math.min(512, loop.points.length));
+    const sampled = resampleClosed(smoothClosed(loop.points), count);
     if (!sampled) continue;
     const curve = fourier(sampled);
-    if (curve) curves.push(curve);
+    if (!curve) continue;
+    curve.color = loop.color;
+    curves.push(curve);
   }
   return curves;
 }
@@ -791,13 +879,15 @@ function draw(k) {
   const curves = entry ? curvesOf[pictureId(entry)] || [] : [];
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, board.width, board.height);
-  if (!curves.length) return;
+  if (!curves.length || !entry) return;
+  const home = drawingHome(k, pictureTerms(entry));
   ctx.lineWidth = 1.25;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  ctx.strokeStyle = "#1c140e";
   for (let c = 0; c < curves.length; c += 1) {
     const curve = curves[c];
+    const ink = strokeColor(curve.color || [28, 20, 14], home);
+    ctx.strokeStyle = `rgb(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])})`;
     const use = Math.min(k, curve.terms.length);
     ctx.beginPath();
     for (let s = 0; s <= DRAW_SAMPLES; s += 1) {
@@ -862,8 +952,9 @@ async function showDrawing(entry) {
   if (curvesOf[id] === undefined) {
     await yieldFrame();
     if (mine !== job) return;
-    const luma = lumaFromRgba(base64ToBytes(entry.rgba), entry.w, entry.h);
-    const loops = contourLoops(luma, entry.w, entry.h);
+    const bytes = base64ToBytes(entry.rgba);
+    const luma = lumaFromRgba(bytes, entry.w, entry.h);
+    const loops = contourLoops(luma, bytes, entry.w, entry.h);
     if (mine !== job) return;
     curvesOf[id] = fitLoops(loops);
   }
