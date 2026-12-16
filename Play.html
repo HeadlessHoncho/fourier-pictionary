@@ -68,7 +68,7 @@
   <p><a href="Add.html">Add pictures</a></p>
 </main>
 <main id="add-view" hidden>
-  <p>Choose a picture. A drawing at 500 transformations appears beside it. Leave the box checked to keep that sequence in the game. Clear it and the picture is only used in Pieces.</p>
+  <p>Choose a picture. A drawing at 500 transformations appears beside it. Check the box to keep that sequence in the game. Leave it clear and the picture is only used in Pieces.</p>
   <p id="included"></p>
   <div class="drop" id="drop">
     <p>Drop pictures here, or choose them.</p>
@@ -1552,7 +1552,7 @@ async function stageImage(image) {
   drawingCap.textContent = drawable ? "500 transformations" : "No closed curves";
   const box = document.createElement("input");
   box.type = "checkbox";
-  box.checked = drawable;
+  box.checked = false;
   box.disabled = !drawable;
   const label = document.createElement("label");
   label.append(box, document.createTextNode(" create fourier sequence?"));

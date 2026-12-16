@@ -6,7 +6,7 @@ The game plays one pool. Drawing plays a stored sequence when a picture has one:
 
 Pictures can be turned on or off from Pictures. Previous and Next move through the ones that are on, and wrap around. Play starts the round, and starts it again if it has already finished. Stop pauses. Shuffle reorders the pictures that are on. In Pieces, Reset returns to the scramble from the start of the round, and Reveal shows the picture whole without forgetting that scramble. The space bar starts the round and pauses it, the same as Play and Stop. It does not press whichever button was clicked last. Space is left alone while typing.
 
-`Add.html` adds pictures to the pool. Each one is shown beside a drawing at 500 transformations. The box “create fourier sequence?” stores that sequence. Clear the box and the picture is only used in Pieces. The sequence frames are PNG for now. Nothing is published.
+`Add.html` adds pictures to the pool. Each one is shown beside a drawing at 500 transformations. Check “create fourier sequence?” to store that sequence. The box starts clear, and a picture left that way is only used in Pieces. The sequence frames are PNG for now. Nothing is published.
 
 The included pool has six public-domain pictures, each at 90 transformations. Credits are in `CREDITS.md`. The MIT license covers the code only.
 
