@@ -961,7 +961,8 @@ function onSpace(event) {
   event.preventDefault();
   if (event.type !== "keydown" || event.repeat || location.hash === "#add") return;
   if (event.target && event.target.tagName === "BUTTON") event.target.blur();
-  play();
+  if (running) stop();
+  else play();
 }
 
 document.addEventListener("keydown", onSpace);
