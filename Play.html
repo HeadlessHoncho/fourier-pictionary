@@ -62,13 +62,14 @@
   </div>
   <div class="modes">
     <button id="drawing" type="button" aria-pressed="false">Drawing</button>
+    <button id="circles" type="button" aria-pressed="false">Circles</button>
     <button id="pieces" type="button" aria-pressed="true">Pieces</button>
   </div>
   <div id="gallery"></div>
   <p><a href="Add.html">Add pictures</a></p>
 </main>
 <main id="add-view" hidden>
-  <p>Choose a picture. A drawing at 500 transformations appears beside it. Check the box to keep that sequence in the game. Leave it clear and the picture is only used in Pieces.</p>
+  <p>Choose a picture. A drawing at 500 transformations appears beside it. Check “create fourier sequence?” to keep that sequence for Drawing. Check “create circle sequence?” to keep the circle sequence. Leave both clear and the picture is only used in Pieces.</p>
   <p id="included"></p>
   <div class="drop" id="drop">
     <p>Drop pictures here, or choose them.</p>
@@ -88,6 +89,8 @@
 </main>
 <script src="resources/pool.js"></script>
 <script src="resources/pack.js"></script>
+<script src="resources/engine.js"></script>
+<script src="resources/circles.js"></script>
 <script>
 const DURATION_MS = 24000;
 const OFF_KEY = "fourier-pictionary-off";
@@ -111,6 +114,8 @@ let mode = "pieces";
 let off = new Set();
 let curvesOf = {};
 let sequenceOf = {};
+let circlePiecesOf = {};
+let circleFramesOf = {};
 let thumbs = {};
 let frame = 1;
 let running = false;
@@ -165,6 +170,7 @@ function rebuildDeck(preferPool) {
     const entry = pictures[i];
     if (off.has(pictureId(entry))) continue;
     if (mode === "drawing" && entry.fourier === false) continue;
+    if (mode === "circles" && entry.circles === false) continue;
     deck.push(i);
   }
   if (!deck.length) {
@@ -187,9 +193,10 @@ function setPlayEnabled(enabled) {
 
 function setMode(next) {
   mode = next;
+  ["drawing", "circles", "pieces"].forEach((id) => {
+    document.getElementById(id).setAttribute("aria-pressed", String(mode === id));
+  });
   const pieces = mode === "pieces";
-  document.getElementById("drawing").setAttribute("aria-pressed", String(!pieces));
-  document.getElementById("pieces").setAttribute("aria-pressed", String(pieces));
   document.getElementById("reset").hidden = !pieces;
   document.getElementById("reveal").hidden = !pieces;
   board.className = pieces ? "pieces" : "drawing";
@@ -265,7 +272,9 @@ function describe() {
     const anyOn = pictures.some((item) => !off.has(pictureId(item)));
     statusEl.textContent = mode === "drawing" && anyOn
       ? "No Fourier drawings are turned on."
-      : "Every picture is turned off.";
+      : mode === "circles" && anyOn
+        ? "No circle sequences are turned on."
+        : "Every picture is turned off.";
     return;
   }
   whichEl.textContent = `${index + 1} of ${deck.length}`;
@@ -301,6 +310,36 @@ function describe() {
     else if (paused) statusEl.textContent = `Paused. Transformation ${frame} of ${total}.`;
     else if (frame >= total) statusEl.textContent = `Held at ${total} ${total === 1 ? "transformation" : "transformations"}.`;
     else statusEl.textContent = `Transformation ${frame} of ${total}.`;
+    return;
+  }
+  if (mode === "circles") {
+    const id = pictureId(entry);
+    if (entry.circles === true) {
+      const bitmaps = circleFramesOf[id];
+      if (bitmaps === undefined) {
+        statusEl.textContent = "Opening the sequence.";
+        return;
+      }
+      if (!bitmaps.length) {
+        statusEl.textContent = "This sequence could not be opened.";
+        return;
+      }
+    } else if (circlePiecesOf[id] === undefined) {
+      statusEl.textContent = "Finding the patches.";
+      return;
+    } else if (!circlePiecesOf[id].length) {
+      statusEl.textContent = "This picture has no patches.";
+      return;
+    }
+    const total = circleFrameCount();
+    const step = circleStep(Math.min(total, Math.max(1, frame)) - 1);
+    const size = Math.round(step.scale * 100);
+    const color = Math.round(step.color * 100);
+    const place = `${size}% size. ${color}% color.`;
+    if (running) statusEl.textContent = place;
+    else if (paused) statusEl.textContent = `Paused. ${place}`;
+    else if (frame >= total) statusEl.textContent = "Held.";
+    else statusEl.textContent = place;
     return;
   }
   const home = cells - wrong.length;
@@ -924,6 +963,81 @@ function contourLoops(luma, bytes, width, height) {
   return loops;
 }
 
+function loopBox(points) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const x = points[i][0];
+    const y = points[i][1];
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    sx += x;
+    sy += y;
+  }
+  return { minX, minY, maxX, maxY, cx: sx / points.length, cy: sy / points.length };
+}
+
+function loopHolds(points, x, y) {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
+    const xi = points[i][0];
+    const yi = points[i][1];
+    const xj = points[j][0];
+    const yj = points[j][1];
+    const cross = (yi > y) !== (yj > y);
+    if (cross && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-9) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function colorGap(a, b) {
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+// Brightness bands retrace the same cheek or wave. Keep the outer shape of each
+// part, and an inner loop only when its color differs from the part around it.
+function descriptiveLoops(loops) {
+  const parts = [];
+  for (let i = 0; i < loops.length; i += 1) {
+    const loop = loops[i];
+    if (loop.ink === false || !loop.points || loop.points.length < 3) continue;
+    const box = loopBox(loop.points);
+    const area = loop.area > 0 ? loop.area : Math.max(1, (box.maxX - box.minX) * (box.maxY - box.minY));
+    parts.push({ loop, box, area });
+  }
+  parts.sort((a, b) => b.area - a.area);
+  const kept = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const item = parts[i];
+    let parent = null;
+    for (let p = 0; p < kept.length; p += 1) {
+      const bigger = kept[p];
+      if (bigger.area < item.area * 1.18) continue;
+      if (!loopHolds(bigger.loop.points, item.box.cx, item.box.cy)) continue;
+      if (!parent || bigger.area < parent.area) parent = bigger;
+    }
+    if (!parent) {
+      kept.push(item);
+      continue;
+    }
+    const ratio = item.area / parent.area;
+    const gap = colorGap(item.loop.color || [0, 0, 0], parent.loop.color || [0, 0, 0]);
+    if (gap >= 48 || (ratio < 0.28 && gap >= 26)) kept.push(item);
+  }
+  const result = kept.map((item) => item.loop);
+  result.background = loops.background;
+  return result;
+}
+
 function smoothClosed(pts) {
   const n = pts.length;
   if (n < 3) return pts;
@@ -1014,6 +1128,68 @@ function fitLoops(loops) {
   curves.sort((a, b) => b.area - a.area);
   curves.background = loops.background || [255, 255, 255];
   return curves;
+}
+
+function decodeDrawingCurves(raw) {
+  if (!(raw instanceof Uint8Array) || raw.byteLength < 28) return null;
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  let offset = 0;
+  const count = view.getUint32(offset, true);
+  offset += 4;
+  if (count > 4000) return null;
+  const background = [
+    view.getFloat64(offset, true),
+    view.getFloat64(offset + 8, true),
+    view.getFloat64(offset + 16, true)
+  ];
+  offset += 24;
+  const curves = [];
+  for (let c = 0; c < count; c += 1) {
+    if (offset + 64 > raw.byteLength) return null;
+    const curve = {
+      cx: view.getFloat64(offset, true),
+      cy: view.getFloat64(offset + 8, true),
+      scale: view.getFloat64(offset + 16, true),
+      area: view.getFloat64(offset + 24, true),
+      color: [
+        view.getFloat64(offset + 32, true),
+        view.getFloat64(offset + 40, true),
+        view.getFloat64(offset + 48, true)
+      ]
+    };
+    offset += 56;
+    curve.ink = view.getUint32(offset, true) !== 0;
+    const termsCount = view.getUint32(offset + 4, true);
+    offset += 8;
+    if (termsCount > 512 || offset + termsCount * 20 > raw.byteLength) return null;
+    curve.terms = new Array(termsCount);
+    for (let i = 0; i < termsCount; i += 1) {
+      curve.terms[i] = {
+        n: view.getInt32(offset, true),
+        re: view.getFloat64(offset + 4, true),
+        im: view.getFloat64(offset + 12, true)
+      };
+      offset += 20;
+    }
+    curves.push(curve);
+  }
+  if (offset !== raw.byteLength) return null;
+  curves.background = background;
+  return curves;
+}
+
+async function prepareCurves(bytes, width, height) {
+  if (typeof startEngine === "function") await startEngine();
+  if (typeof engineBuildDrawing === "function") {
+    try {
+      const built = decodeDrawingCurves(engineBuildDrawing(bytes, width, height));
+      if (built) return built;
+    } catch (error) {
+      /* The tracer in this page still fits the curves if the engine cannot. */
+    }
+  }
+  const luma = lumaFromRgba(bytes, width, height);
+  return fitLoops(contourLoops(luma, bytes, width, height));
 }
 
 function lumaFromRgba(bytes, width, height) {
@@ -1167,14 +1343,128 @@ async function showDrawing(entry) {
     await yieldFrame();
     if (mine !== job) return;
     const bytes = base64ToBytes(entry.rgba);
-    const luma = lumaFromRgba(bytes, entry.w, entry.h);
-    const loops = contourLoops(luma, bytes, entry.w, entry.h);
+    const curves = await prepareCurves(bytes, entry.w, entry.h);
     if (mine !== job) return;
-    curvesOf[id] = fitLoops(loops);
+    curvesOf[id] = curves;
   }
   if (mine !== job) return;
   draw(1);
   describe();
+}
+
+function releaseCircleFrames(exceptId) {
+  Object.keys(circleFramesOf).forEach((id) => {
+    if (id === exceptId) return;
+    const bitmaps = circleFramesOf[id];
+    if (bitmaps) bitmaps.forEach((bitmap) => bitmap.close());
+    delete circleFramesOf[id];
+  });
+}
+
+function paintCircles(entry) {
+  const id = pictureId(entry);
+  if (entry.circles === true) {
+    const bitmaps = circleFramesOf[id] || [];
+    const bitmap = bitmaps[frame - 1];
+    if (!bitmap) return;
+    ctx.drawImage(bitmap, 0, 0, board.width, board.height);
+    return;
+  }
+  const pieces = circlePiecesOf[id];
+  if (!pieces || !pieces.length) return;
+  paintCircleFrame(ctx, entry.w, entry.h, pieces, frame - 1);
+}
+
+function tickCircles(now) {
+  if (!running || mode !== "circles") return;
+  const entry = current();
+  if (!entry) return;
+  if (!lastTick) lastTick = now;
+  const total = circleFrameCount();
+  if (now - lastTick < STEP_MS) {
+    raf = requestAnimationFrame(tickCircles);
+    return;
+  }
+  const advanced = Math.max(1, Math.floor((now - lastTick) / STEP_MS));
+  lastTick += advanced * STEP_MS;
+  frame = Math.min(total, frame + advanced);
+  paintCircles(entry);
+  const finished = frame >= total;
+  if (finished) halt();
+  describe();
+  if (!finished) raf = requestAnimationFrame(tickCircles);
+}
+
+async function showCircles(entry) {
+  const mine = job + 1;
+  job = mine;
+  frame = 1;
+  board.width = entry.w;
+  board.height = entry.h;
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, entry.w, entry.h);
+  const id = pictureId(entry);
+  describe();
+  if (entry.circles === true) {
+    releaseCircleFrames(id);
+    if (circleFramesOf[id] === undefined) {
+      const blobs = await loadCircleSequence(id);
+      if (mine !== job) return;
+      const bitmaps = [];
+      for (let i = 0; i < blobs.length; i += 1) {
+        bitmaps.push(await createImageBitmap(blobs[i]));
+        if (mine !== job) {
+          bitmaps.forEach((bitmap) => bitmap.close());
+          return;
+        }
+      }
+      circleFramesOf[id] = bitmaps;
+    }
+    if (mine !== job) return;
+    paintCircles(entry);
+    describe();
+    return;
+  }
+  if (circlePiecesOf[id] === undefined) {
+    await yieldFrame();
+    if (mine !== job) return;
+    const bytes = base64ToBytes(entry.rgba);
+    try {
+      if (typeof startEngine === "function") await startEngine();
+      circlePiecesOf[id] = buildCirclePieces(bytes, entry.w, entry.h);
+    } catch (error) {
+      circlePiecesOf[id] = [];
+    }
+  }
+  if (mine !== job) return;
+  paintCircles(entry);
+  describe();
+}
+
+function renderCircleSequence(rgba, entry, onFrame) {
+  const ready = typeof startEngine === "function" ? startEngine() : Promise.resolve(false);
+  return ready.then(() => renderCircleFrames(rgba, entry, onFrame));
+}
+
+function renderCircleFrames(rgba, entry, onFrame) {
+  const pieces = buildCirclePieces(rgba, entry.w, entry.h);
+  const canvas = document.createElement("canvas");
+  canvas.width = entry.w;
+  canvas.height = entry.h;
+  const context = canvas.getContext("2d");
+  const total = circleFrameCount();
+  const blobs = [];
+  const next = (index) => {
+    if (index >= total) return Promise.resolve(blobs);
+    paintCircleFrame(context, entry.w, entry.h, pieces, index);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png")).then((blob) => {
+      if (!blob) throw new Error("png");
+      blobs.push(blob);
+      if (onFrame) onFrame(index + 1, total);
+      return yieldFrame().then(() => next(index + 1));
+    });
+  };
+  return next(0);
 }
 
 function show(nextIndex) {
@@ -1188,6 +1478,7 @@ function show(nextIndex) {
   index = (nextIndex + deck.length) % deck.length;
   const entry = current();
   if (mode === "pieces") showPieces(entry);
+  else if (mode === "circles") showCircles(entry);
   else showDrawing(entry);
   describe();
 }
@@ -1215,6 +1506,25 @@ function play() {
     lastTick = 0;
     describe();
     raf = requestAnimationFrame(tickPieces);
+    return;
+  }
+  if (mode === "circles") {
+    const id = pictureId(entry);
+    const total = circleFrameCount();
+    if (entry.circles === true) {
+      const bitmaps = circleFramesOf[id];
+      if (!bitmaps || !bitmaps.length) return;
+    } else if (!circlePiecesOf[id] || !circlePiecesOf[id].length) return;
+    if (running) return;
+    if (frame >= total) {
+      frame = 1;
+      paintCircles(entry);
+    }
+    running = true;
+    paused = false;
+    lastTick = 0;
+    describe();
+    raf = requestAnimationFrame(tickCircles);
     return;
   }
   const id = pictureId(entry);
@@ -1278,6 +1588,7 @@ function switchMode(next) {
 }
 
 document.getElementById("drawing").addEventListener("click", () => switchMode("drawing"));
+document.getElementById("circles").addEventListener("click", () => switchMode("circles"));
 document.getElementById("pieces").addEventListener("click", () => switchMode("pieces"));
 function spaceTypes(event) {
   const tag = event.target && event.target.tagName;
@@ -1436,7 +1747,8 @@ function startGame() {
   if (started) return;
   started = true;
   loadOff();
-  setMode(location.hash === "#drawing" ? "drawing" : "pieces");
+  const opening = location.hash === "#drawing" ? "drawing" : location.hash === "#circles" ? "circles" : "pieces";
+  setMode(opening);
   rebuildDeck(null);
   renderGallery();
   if (!deck.length) {
@@ -1524,15 +1836,22 @@ function renderAdder() {
       const gone = sequenceOf[removed];
       if (gone) gone.forEach((bitmap) => bitmap.close());
       delete sequenceOf[removed];
+      const goneCircles = circleFramesOf[removed];
+      if (goneCircles) goneCircles.forEach((bitmap) => bitmap.close());
+      delete circleFramesOf[removed];
+      delete circlePiecesOf[removed];
       await applyStored();
       renderAdder();
       if (started) refreshGameKeepingPlace();
       notifyPool();
       addStatus.textContent = "Removed from the game.";
     });
-    if (entry.fourier === true || entry.fourier === false) {
+    if (entry.fourier === true || entry.fourier === false || entry.circles === true || entry.circles === false) {
       const note = document.createElement("p");
-      note.textContent = entry.fourier === true ? "Fourier sequence" : "Pieces only";
+      const kept = [];
+      if (entry.fourier === true) kept.push("Fourier sequence");
+      if (entry.circles === true) kept.push("Circle sequence");
+      note.textContent = kept.length ? kept.join(". ") : "Pieces only";
       card.append(thumbnail(entry), note, remove);
     } else {
       card.append(thumbnail(entry), input, remove);
@@ -1551,9 +1870,7 @@ function updateCommit() {
 async function stageImage(image) {
   const entry = raster(image, 500);
   const bytes = base64ToBytes(entry.rgba);
-  const luma = lumaFromRgba(bytes, entry.w, entry.h);
-  const loops = contourLoops(luma, bytes, entry.w, entry.h);
-  const curves = fitLoops(loops);
+  const curves = await prepareCurves(bytes, entry.w, entry.h);
   const source = document.createElement("canvas");
   source.width = entry.w;
   source.height = entry.h;
@@ -1578,10 +1895,15 @@ async function stageImage(image) {
   box.disabled = !drawable;
   const label = document.createElement("label");
   label.append(box, document.createTextNode(" create fourier sequence?"));
+  const circleBox = document.createElement("input");
+  circleBox.type = "checkbox";
+  circleBox.checked = false;
+  const circleLabel = document.createElement("label");
+  circleLabel.append(circleBox, document.createTextNode(" create circle sequence?"));
   const card = document.createElement("article");
-  card.append(pictureCap, drawingCap, source, drawing, label);
+  card.append(pictureCap, drawingCap, source, drawing, label, circleLabel);
   pendingBox.append(card);
-  pending.push({ entry, curves, box });
+  pending.push({ entry, curves, box, circleBox, rgba: bytes });
 }
 
 async function stageFiles(fileList) {
@@ -1614,28 +1936,39 @@ async function commitPending() {
   committing = true;
   updateCommit();
   const batch = pending.slice();
-  batch.forEach((item) => { item.box.disabled = true; });
+  batch.forEach((item) => {
+    item.box.disabled = true;
+    item.circleBox.disabled = true;
+  });
   let added = 0;
   let sequences = 0;
+  let circleSequences = 0;
   for (let i = 0; i < batch.length; i += 1) {
     const item = batch[i];
     item.entry.addedAt = Date.now() + i;
     const make = item.box.checked && item.curves && item.curves.length;
+    const makeCircles = item.circleBox.checked;
+    item.entry.fourier = make;
+    item.entry.circles = makeCircles;
+    item.entry.terms = make ? 500 : 90;
     try {
+      let blobs = null;
+      let circleBlobs = null;
       if (make) {
-        const blobs = await renderSequence(item.curves, item.entry, (n, total) => {
+        blobs = await renderSequence(item.curves, item.entry, (n, total) => {
           addStatus.textContent = `Creating the sequence, frame ${n} of ${total}.`;
         });
-        item.entry.fourier = true;
-        item.entry.terms = 500;
-        await saveAdded(item.entry, blobs);
         sequences += 1;
-      } else {
-        item.entry.fourier = false;
-        item.entry.terms = 90;
-        await saveAdded(item.entry, null);
       }
+      if (makeCircles) {
+        circleBlobs = await renderCircleSequence(item.rgba, item.entry, (n, total) => {
+          addStatus.textContent = `Creating the circle sequence, frame ${n} of ${total}.`;
+        });
+        circleSequences += 1;
+      }
+      await saveAdded(item.entry, blobs, circleBlobs);
       item.curves = null;
+      item.rgba = null;
       added += 1;
     } catch (error) {
       addStatus.textContent = "A picture could not be saved.";
@@ -1649,8 +1982,11 @@ async function commitPending() {
   renderAdder();
   if (started) refreshGameKeepingPlace();
   notifyPool();
-  if (added && sequences) {
-    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}. ${sequences} Fourier sequence${sequences === 1 ? " is" : "s are"} in the game.`;
+  if (added && (sequences || circleSequences)) {
+    const kept = [];
+    if (sequences) kept.push(sequences === 1 ? "a Fourier sequence" : `${sequences} Fourier sequences`);
+    if (circleSequences) kept.push(circleSequences === 1 ? "a circle sequence" : `${circleSequences} circle sequences`);
+    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}, with ${kept.join(" and ")}.`;
   } else if (added) {
     addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"} for Pieces.`;
   }

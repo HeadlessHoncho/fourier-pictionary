@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 work/
 resources/added.js
+engine/target/
+dist/
