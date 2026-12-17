@@ -16,6 +16,7 @@ $names = @(
   "Install.ps1",
   "Uninstall.ps1",
   "README.md",
+  "START HERE.txt",
   "CREDITS.md",
   "LICENSE",
   "resources\pool.js",

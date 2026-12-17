@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "resources") | Out-N
 $names = @(
   "Play.html", "Add.html", "Build.html", "Animate.html",
   "Play.bat", "Install.ps1", "Uninstall.ps1",
-  "README.md", "CREDITS.md", "LICENSE",
+  "README.md", "START HERE.txt", "CREDITS.md", "LICENSE",
   "resources\pool.js", "resources\pack.js", "resources\engine.js", "resources\circles.js"
 )
 foreach ($name in $names) {
