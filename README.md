@@ -2,6 +2,17 @@
 
 The same steps are in `START HERE.txt`, which is included in the download.
 
+## Importance playback
+
+1. Open the [releases page](https://github.com/HeadlessHoncho/fourier-pictionary/releases).
+2. Under Assets, click `ImportancePlayback.zip`. Wait until the download finishes.
+3. If the browser warns you about the download, choose Keep.
+4. Open your Downloads folder. Right-click `ImportancePlayback.zip`. Click Extract All. Click Extract.
+5. In the folder that opens, double-click `RUN ME_THIS_ONE_IGNORE_THE_OTHER_FILES_AND_CLICK_HERE_DAD.html`.
+6. Click Play. The picture comes out of the fog. Click Next picture for another one.
+
+The fifty photographs are in `importance/pictures/`. Their licenses and photographers are in `importance/CREDITS.md`. The code is MIT. The photographs keep their own licenses. `mirror.png` is the frame for this page.
+
 ## Install it
 
 1. Open the [releases page](https://github.com/HeadlessHoncho/fourier-pictionary/releases).
