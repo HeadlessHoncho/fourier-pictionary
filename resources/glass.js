@@ -1,7 +1,9 @@
 /* Importance glass. The picture comes out of dark fog inside the mirror.
    The first seven percent are the most important pixels. After that, the
    quietest pixels return first and the band just outside the top seven is last. */
-var GLASS_DRAW_MS = 100;
+var GLASS_FADE_LAST = 4;
+var GLASS_FADE_COUNT = GLASS_FADE_LAST + 1;
+var GLASS_DRAW_MS = 40000 / (99 * GLASS_FADE_COUNT);
 var GLASS_SPEED = 0.45;
 var GLASS_SCALE = 4;
 var GLASS_W = 1120;
@@ -24,10 +26,11 @@ var glassTime = 0;
 var glassClock = 0;
 var glassRevealMs = 0;
 var glassPercent = 1;
-var glassFade = 2;
+var glassFade = GLASS_FADE_LAST;
 var glassCover = 1;
 var glassCoverX = 0;
 var glassCoverY = 0;
+var glassAutoscale = false;
 var glassPerm = new Uint8Array(512);
 var GLASS_GRAD = [
   1, 1, 0, -1, 1, 0, 1, -1, 0, -1, -1, 0,
@@ -45,13 +48,13 @@ function glassReady() {
 }
 
 function glassCaption() {
-  const fading = glassFade < 2 ? ", fading in" : "";
+  const fading = glassFade < GLASS_FADE_LAST ? ", fading in" : "";
   if (glassPercent <= 7) return "Most important " + glassPercent + "%" + fading;
   return "Most important 7%, then least important " + (glassPercent - 7) + "%" + fading;
 }
 
 function glassAtEnd() {
-  return glassPercent >= 100 && glassFade >= 2;
+  return glassPercent >= 100 && glassFade >= GLASS_FADE_LAST;
 }
 
 function glassBlur(src, width, height, radius) {
@@ -200,17 +203,33 @@ function glassFillFog() {
 }
 
 function glassFit() {
-  glassCover = Math.max(GLASS_W / glassW, GLASS_H / glassH);
-  glassCoverX = (GLASS_W - glassW * glassCover) / 2;
-  glassCoverY = (GLASS_H - glassH * glassCover) / 2;
+  if (!glassW || !glassH) {
+    glassCover = 1;
+    glassCoverX = 0;
+    glassCoverY = 0;
+    return;
+  }
+  // Height always fills the oval, which crops pictures wider than the hole.
+  // Autoscale shrinks those until the whole picture is inside, leaving gaps
+  // above and below. Taller pictures already fit, with gaps on the sides.
+  const fitH = GLASS_H / glassH;
+  const fitW = GLASS_W / glassW;
+  if (glassAutoscale && fitW < fitH) {
+    glassCover = fitW;
+    glassCoverX = 0;
+    glassCoverY = (GLASS_H - glassH * fitW) / 2;
+    return;
+  }
+  glassCover = fitH;
+  glassCoverX = (GLASS_W - glassW * fitH) / 2;
+  glassCoverY = 0;
 }
 
 function glassAt(x, y) {
-  let ix = (x - glassCoverX) / glassCover;
-  let iy = (y - glassCoverY) / glassCover;
-  ix = ix < 0 ? 0 : ix >= glassW ? glassW - 1 : ix | 0;
-  iy = iy < 0 ? 0 : iy >= glassH ? glassH - 1 : iy | 0;
-  return iy * glassW + ix;
+  const ix = (x - glassCoverX) / glassCover;
+  const iy = (y - glassCoverY) / glassCover;
+  if (ix < 0 || iy < 0 || ix >= glassW || iy >= glassH) return -1;
+  return (iy | 0) * glassW + (ix | 0);
 }
 
 function glassPrepare(bytes, width, height, seedText) {
@@ -247,7 +266,7 @@ function glassPrepare(bytes, width, height, seedText) {
   glassClock = 0;
   glassRevealMs = 0;
   glassPercent = 1;
-  glassFade = 2;
+  glassFade = GLASS_FADE_LAST;
   glassFit();
   glassCanvas.width = GLASS_W;
   glassCanvas.height = GLASS_H;
@@ -265,7 +284,7 @@ function glassPaint() {
   const prevElite = glassBands[Math.min(prev, 7)];
   const prevTail = prev > 7 ? glassBands[107 - prev] : n;
   const fadeNum = glassFade + 1;
-  const keepFog = 3 - fadeNum;
+  const keepFog = GLASS_FADE_COUNT - fadeNum;
   const out = glassImage.data;
   const maxX = glassFogW - 1;
   const maxY = glassFogH - 1;
@@ -283,11 +302,12 @@ function glassPaint() {
     const sty = 1 - ty;
     for (let x = 0; x < GLASS_W; x += 1, i += 1) {
       const d = i * 4;
-      const s = glassAt(x, y) * 4;
-      const rank = glassRank[s >> 2];
-      const arrived = rank < elite || rank >= tail;
-      const held = rank < prevElite || rank >= prevTail;
-      if (held || (arrived && fadeNum === 3)) {
+      const at = glassAt(x, y);
+      const s = at < 0 ? 0 : at * 4;
+      const rank = at < 0 ? n : glassRank[at];
+      const arrived = at >= 0 && (rank < elite || rank >= tail);
+      const held = at >= 0 && (rank < prevElite || rank >= prevTail);
+      if (held || (arrived && fadeNum === GLASS_FADE_COUNT)) {
         out[d] = glassPixels[s];
         out[d + 1] = glassPixels[s + 1];
         out[d + 2] = glassPixels[s + 2];
@@ -309,9 +329,9 @@ function glassPaint() {
         const fg = glassFog[i00 + 1] * stx * sty + glassFog[i10 + 1] * tx * sty + glassFog[i01 + 1] * stx * ty + glassFog[i11 + 1] * tx * ty;
         const fb = glassFog[i00 + 2] * stx * sty + glassFog[i10 + 2] * tx * sty + glassFog[i01 + 2] * stx * ty + glassFog[i11 + 2] * tx * ty;
         if (arrived) {
-          out[d] = (glassPixels[s] * fadeNum + fr * keepFog) / 3;
-          out[d + 1] = (glassPixels[s + 1] * fadeNum + fg * keepFog) / 3;
-          out[d + 2] = (glassPixels[s + 2] * fadeNum + fb * keepFog) / 3;
+          out[d] = (glassPixels[s] * fadeNum + fr * keepFog) / GLASS_FADE_COUNT;
+          out[d + 1] = (glassPixels[s + 1] * fadeNum + fg * keepFog) / GLASS_FADE_COUNT;
+          out[d + 2] = (glassPixels[s + 2] * fadeNum + fb * keepFog) / GLASS_FADE_COUNT;
         } else {
           out[d] = fr;
           out[d + 1] = fg;
@@ -328,22 +348,23 @@ function glassShowClear() {
   if (!glassPixels || !glassCanvas) return;
   glassCanvas.width = GLASS_W;
   glassCanvas.height = GLASS_H;
-  const scale = Math.max(GLASS_W / glassW, GLASS_H / glassH);
-  const sw = GLASS_W / scale;
-  const sh = GLASS_H / scale;
-  const sx = (glassW - sw) / 2;
-  const sy = (glassH - sh) / 2;
+  const sx = (0 - glassCoverX) / glassCover;
+  const sy = (0 - glassCoverY) / glassCover;
+  const sw = GLASS_W / glassCover;
+  const sh = GLASS_H / glassCover;
   const source = document.createElement("canvas");
   source.width = glassW;
   source.height = glassH;
   source.getContext("2d").putImageData(new ImageData(glassPixels, glassW, glassH), 0, 0);
+  glassCtx.fillStyle = "#050505";
+  glassCtx.fillRect(0, 0, GLASS_W, GLASS_H);
   glassCtx.drawImage(source, sx, sy, sw, sh, 0, 0, GLASS_W, GLASS_H);
 }
 
 function glassForward() {
   if (glassAtEnd()) return false;
   glassFade += 1;
-  if (glassFade === 3) {
+  if (glassFade === GLASS_FADE_COUNT) {
     glassFade = 0;
     glassPercent += 1;
   }
@@ -353,24 +374,24 @@ function glassForward() {
 function glassStep(dir) {
   if (!glassPixels) return false;
   if (dir > 0) {
-    if (glassFade < 2) {
-      glassFade = 2;
+    if (glassFade < GLASS_FADE_LAST) {
+      glassFade = GLASS_FADE_LAST;
       return true;
     }
     if (glassPercent >= 100) return false;
     glassPercent += 1;
-    glassFade = 2;
+    glassFade = GLASS_FADE_LAST;
     return true;
   }
-  if (glassFade < 2) {
+  if (glassFade < GLASS_FADE_LAST) {
     if (glassPercent <= 1) return false;
     glassPercent -= 1;
-    glassFade = 2;
+    glassFade = GLASS_FADE_LAST;
     return true;
   }
   if (glassPercent <= 1) return false;
   glassPercent -= 1;
-  glassFade = 2;
+  glassFade = GLASS_FADE_LAST;
   return true;
 }
 

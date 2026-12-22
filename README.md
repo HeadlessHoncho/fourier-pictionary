@@ -49,12 +49,13 @@ The pictures and the compiled engine are inside the setup program and the zip. A
 8. Click Manage images. Each picture has On, Off, Remove, and a box for the answer. Example pictures turns off every picture that came with the game. Add group makes a collection. A collection button says Include or Exclude. Check a collection on a picture to put that picture in it.
 9. To add a photo of your own, click Add Images. Click Choose pictures and pick a photo. Type an answer if you want one. Leave both sequence boxes empty. Click Add to the game. Then click Open the game.
 10. The box "create fourier sequence?" saves a drawing sequence. The box "create circle sequence?" saves a circle sequence. Check a box when you want that, then click Add to the game. Saving one of those can take a few minutes. With both boxes empty, the photo is used in the mirror.
+11. Click Autoscale to fit a wide picture entirely inside the oval. Click Graphics to hide or show the mirror and the banner.
 
 ## Remove it
 
 Click the Start button, type Uninstall Fourier, and click Uninstall Fourier Pictionary. That removes the Start menu shortcuts and the installed copy.
 
-The game plays in the mirror. Play walks the picture out of the fog, about thirty seconds, then holds. Step back and Step forward land on the next fully clear step. Reveal shows the picture with the fog gone, and shows the answer when one is set. The game never shows a file name.
+The game plays in the mirror. Play walks the picture out of the fog, about forty seconds, then holds. Step back and Step forward land on the next fully clear step. Reveal shows the picture with the fog gone, and shows the answer when one is set. The game never shows a file name.
 
 Pictures can be turned on or off from Manage images. Previous and Next move through the ones that are on, and wrap around. Play starts the round, and starts it again if it has already finished. Stop pauses. Shuffle reorders the pictures that are on. The space bar starts the round and pauses it, the same as Play and Stop. It does not press whichever button was clicked last. Space is left alone while typing.
 
