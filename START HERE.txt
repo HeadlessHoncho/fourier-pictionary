@@ -27,18 +27,16 @@ Use the zip file instead
 
 How to play
 
-1. The game starts in Pieces. The picture is broken into gray pieces. That is the start of the round.
-2. Click Play. The pieces move back into the picture and the color comes in. It stops when the picture is whole.
+1. The game starts in the mirror. The picture is hidden in fog.
+2. Click Play. The important parts come out of the fog first. It stops when the picture is whole.
 3. Click Next for another picture. Click Previous to go back.
 4. Click Stop to pause. Click Play to go on from the same place. The space bar does the same thing as Play and Stop.
-5. Click Circles, then click Play. The picture grows out of small gray circles, then stays on the screen.
-6. Click Drawing, then click Play. A drawing builds up, then stays on the screen.
-7. Click Pieces to go back to the broken-up picture.
-8. Click Shuffle to change the order of the pictures.
-9. Click Pictures. Each picture says On or Off. Click a picture to turn it off or on. Click Pictures again to close the list.
-10. While Pieces is selected, Reset puts the pieces back to the start of this round. Reveal shows the finished picture. Those two buttons are hidden in Circles and in Drawing.
-11. To add a photo of your own, click Add pictures. Click Choose pictures and pick a photo. Leave both boxes empty. Click Add to the game. Then click Open the game.
-12. The box "create fourier sequence?" saves a drawing for the Drawing button. The box "create circle sequence?" saves the growing circles for the Circles button. Check a box when you want that, then click Add to the game. Saving one of those can take a few minutes. With both boxes empty, the photo is used in Pieces.
+5. Click Step forward or Step back to move one clear step. The buttons are a column on the brick to the right of the mirror.
+6. Click Reveal. The fog goes away. When the picture has a name, it is scorched into the tapestry, bent along the sag and the wrinkles.
+7. Click Shuffle to change the order of the pictures.
+8. Click Manage images. Each picture has On, Off, Remove, and a box for the answer. Example pictures turns off every picture that came with the game. Add group makes a collection. A collection button says Include or Exclude. Check a collection on a picture to put that picture in it.
+9. To add a photo of your own, click Add Images. Click Choose pictures and pick a photo. Type an answer if you want one. Leave both sequence boxes empty. Click Add to the game. Then click Open the game.
+10. The box "create fourier sequence?" saves a drawing sequence. The box "create circle sequence?" saves a circle sequence. Check a box when you want that, then click Add to the game. Saving one of those can take a few minutes. With both boxes empty, the photo is used in the mirror.
 
 Remove the game
 

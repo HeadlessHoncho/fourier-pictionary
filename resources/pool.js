@@ -77,7 +77,21 @@ function pictureRecord(entry) {
   };
   if (entry.fourier === true || entry.fourier === false) record.fourier = entry.fourier;
   if (entry.circles === true || entry.circles === false) record.circles = entry.circles;
+  record.answer = typeof entry.answer === "string" ? entry.answer : "";
+  record.groups = pictureGroups(entry);
   return record;
+}
+
+function pictureGroups(entry) {
+  const seen = new Set();
+  const names = [];
+  (entry && entry.groups || []).forEach((name) => {
+    const clean = String(name || "").trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    names.push(clean);
+  });
+  return names;
 }
 
 function rememberPicture(entry) {

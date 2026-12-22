@@ -5,72 +5,109 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fourier Pictionary</title>
 <style>
-  :root { color: #1c140e; background: #e7dcc8; font: 17px "Segoe UI", sans-serif; }
-  body { margin: 0; }
-  header, main { max-width: 980px; margin: 0 auto; padding: 22px 20px; }
-  header { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding-bottom: 0; }
-  h1 { font-family: Palatino, "Palatino Linotype", serif; font-size: 32px; font-weight: 600; margin: 0; }
-  p { margin: 10px 0 0; }
-  .stage { margin-top: 14px; background: white; border: 1px solid #c9b79a; display: grid; place-items: center; padding: 12px; min-height: 280px; }
-  canvas { width: auto; height: 72vh; max-width: 100%; background: white; }
-  canvas.pieces { image-rendering: pixelated; }
-  .controls, .modes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .modes { margin-top: 8px; }
-  button { font: inherit; background: #9a3412; color: white; border: 0; padding: 8px 16px; cursor: pointer; }
-  button:disabled { background: #b5a48e; cursor: default; }
-  .modes button[aria-pressed="false"] { background: #b5a48e; }
-  #gallery { display: none; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin-top: 14px; }
-  #gallery.open { display: grid; }
-  #gallery button { display: grid; gap: 4px; justify-items: center; background: white; color: #1c140e; border: 1px solid #c9b79a; padding: 6px; }
-  #gallery button[aria-pressed="false"] { opacity: 0.4; }
-  #gallery canvas { width: 100%; height: 72px; background: white; }
-  a { color: #9a3412; }
-  #add-view { max-width: 980px; }
-  #add-view canvas { width: 100%; height: auto; max-height: 320px; }
-  #add-view .drop { margin-top: 18px; background: white; border: 1px dashed #9a3412; padding: 22px; }
+  body { margin: 0; height: 100vh; overflow: hidden; background: #070605; color: #f3eadb; font: 17px "Segoe UI", sans-serif; }
+  body.adding { height: auto; overflow: auto; }
+  header { position: absolute; z-index: 4; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; padding: 10px 16px; pointer-events: none; }
+  body:not(.adding) #title, body:not(.adding) #which, body:not(.adding) #status { display: none; }
+  body.adding header { position: static; background: transparent; display: block; padding: 22px 20px 0; max-width: 980px; margin: 0 auto; pointer-events: auto; }
+  body.adding #status, body.adding #which, body.adding #answer, body.adding #pictures, body.adding #add-images { display: none; }
+  body.needs-note:not(.adding) #status { display: block; position: fixed; z-index: 5; left: 0; right: 0; top: 46%; text-align: center; color: #c9b79a; }
+  h1 { font-family: Palatino, "Palatino Linotype", serif; font-weight: 600; font-size: 28px; margin: 0 12px 0 0; }
+  p { margin: 0; }
+  #which, #status { color: #c9b79a; }
+  #tapestry { position: absolute; z-index: 3; left: 50%; bottom: 0; height: 18.5%; width: calc(18.5% * (1008 / 1792) * (2160 / 864) * 1.4); transform: translateX(-50%); margin: 0; pointer-events: none; }
+  #tapestry img { height: 100%; width: 100%; display: block; object-fit: fill; }
+  #answer { position: absolute; inset: 0; margin: 0; pointer-events: none; }
+  #answer[hidden] { display: none; }
+  #answer canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #answer-char { mix-blend-mode: multiply; }
+  #answer-ember { mix-blend-mode: screen; opacity: 0.1; }
+  #answer.strike #answer-ember { animation: bolt 1100ms ease-out both; }
+  @keyframes bolt {
+    0% { opacity: 0; filter: brightness(1); }
+    12% { opacity: 1; filter: brightness(1.5); }
+    100% { opacity: 0.1; filter: brightness(1); }
+  }
+  button, #add-images { font: inherit; background: #9a3412; color: #fff8ee; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; text-decoration: none; }
+  button:disabled { background: #6b5c50; cursor: default; }
+  #game-view { position: relative; height: 100vh; overflow: hidden; }
+  #stage { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: max(100vw, calc(100vh * 1792 / 1008)); height: max(100vh, calc(100vw * 1008 / 1792)); }
+  #side { position: absolute; z-index: 6; right: 1.1vw; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
+  #side .row, #corner { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  #side button, #side #add-images { white-space: nowrap; text-align: center; padding: 7px 12px; }
+  #mirror, #mirror-frame { position: absolute; pointer-events: none; }
+  #mirror { inset: 0; width: 100%; height: 100%; z-index: 1; }
+  #mirror-frame { z-index: 4; left: 0; width: 100%; top: calc(100% * 1600 / 2016); height: calc(100% * 416 / 2016); }
+  #board { position: absolute; z-index: 0; left: 29.7991%; top: 29.6627%; width: 40.2902%; height: 40.9722%; background: #050505; }
+  #board.pieces { image-rendering: pixelated; }
+  #gallery { display: none; position: absolute; z-index: 8; left: 0; right: 0; bottom: 0; max-height: 48vh; overflow: auto; background: rgba(7, 6, 5, 0.94); padding: 12px 16px 64px; }
+  #gallery.open { display: block; }
+  #gallery .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  #gallery .groups { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  #gallery .groups button[aria-pressed="false"] { background: #6b5c50; }
+  #gallery .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  #gallery article { display: grid; gap: 6px; background: #16110d; border: 1px solid #6b5c50; padding: 8px; }
+  #gallery article.off { opacity: 0.45; }
+  #gallery canvas { width: 100%; height: 88px; background: #050505; }
+  #gallery input[type="text"] { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #6b5c50; background: #070605; color: #f3eadb; }
+  #gallery label { display: flex; gap: 6px; align-items: center; }
+  #add-view { max-width: 980px; margin: 0 auto; padding: 22px 20px 40px; }
+  #add-view canvas { width: 100%; height: auto; max-height: 320px; background: white; }
+  #add-view .drop { margin-top: 18px; background: #16110d; border: 1px dashed #9a3412; padding: 22px; }
   #add-view .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
-  #add-view input[type="number"] { font: inherit; width: 5em; padding: 6px 8px; border: 1px solid #c9b79a; }
+  #add-view input[type="number"], #add-view input[type="text"] { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #6b5c50; background: #070605; color: #f3eadb; }
+  #add-view input[type="number"] { width: 5em; }
   #add-view input[type="file"] { display: none; }
   #add-view .pending { display: grid; gap: 14px; margin-top: 16px; }
-  #add-view .pending article { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: start; background: white; border: 1px solid #c9b79a; padding: 10px; }
+  #add-view .pending article { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-items: start; background: #16110d; border: 1px solid #6b5c50; padding: 10px; }
   #add-view .pending p { margin: 0; }
-  #add-view .pending label { grid-column: 1 / -1; }
-  #add-view .added { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
-  #add-view .added article { display: grid; gap: 6px; justify-items: center; background: white; border: 1px solid #c9b79a; padding: 8px; }
-  #add-view .added canvas { width: 100%; height: 88px; max-height: none; background: white; }
-  #add-view .added button { background: #b5a48e; }
+  #add-view .pending label, #add-view .pending input[type="text"] { grid-column: 1 / -1; }
+  #add-view .added { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-top: 12px; }
+  #add-view .added article { display: grid; gap: 6px; justify-items: center; background: #16110d; border: 1px solid #6b5c50; padding: 8px; }
+  #add-view .added canvas { width: 100%; height: 88px; max-height: none; }
+  #add-view .added button { background: #6b5c50; }
   #add-view .added p { margin: 0; text-align: center; }
+  #add-view a { color: #e7c3a8; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title">Fourier Pictionary</h1>
   <p id="which"></p>
+  <p id="status"></p>
 </header>
 <main id="game-view">
-  <p id="how">Click Play. The space bar starts and pauses.</p>
-  <div class="stage"><canvas id="board" class="pieces"></canvas></div>
-  <p id="status"></p>
-  <div class="controls">
-    <button id="prev" type="button">Previous</button>
-    <button id="next" type="button">Next</button>
-    <button id="play" type="button">Play</button>
-    <button id="stop" type="button">Stop</button>
-    <button id="shuffle" type="button">Shuffle</button>
-    <button id="reset" type="button">Reset</button>
-    <button id="reveal" type="button">Reveal</button>
-    <button id="pictures" type="button" aria-expanded="false">Pictures</button>
+  <div id="stage">
+    <canvas id="board"></canvas>
+    <img id="mirror" alt="" src="importance/mirror.png">
+    <div id="tapestry">
+      <img alt="" src="importance/tapestry.png">
+      <p id="answer" hidden><canvas id="answer-char"></canvas><canvas id="answer-ember" aria-hidden="true"></canvas></p>
+    </div>
+    <img id="mirror-frame" alt="" src="importance/mirror-frame.png">
   </div>
-  <div class="modes">
-    <button id="drawing" type="button" aria-pressed="false">Drawing</button>
-    <button id="circles" type="button" aria-pressed="false">Circles</button>
-    <button id="pieces" type="button" aria-pressed="true">Pieces</button>
+  <div id="side">
+    <div class="row">
+      <button id="prev" type="button">Previous</button>
+      <button id="play" type="button">Play</button>
+      <button id="stop" type="button">Stop</button>
+      <button id="next" type="button">Next</button>
+    </div>
+    <div class="row">
+      <button id="step-back" type="button">Step back</button>
+      <button id="shuffle" type="button">Shuffle</button>
+      <button id="reveal" type="button">Reveal</button>
+      <button id="step-forward" type="button">Step forward</button>
+    </div>
+    <div id="corner">
+      <button id="pictures" type="button" aria-expanded="false">Manage images</button>
+      <a id="add-images" href="Add.html">Add Images</a>
+    </div>
   </div>
   <div id="gallery"></div>
-  <p><a href="Add.html">Add pictures</a></p>
 </main>
 <main id="add-view" hidden>
-  <p>Choose a picture. A drawing at 500 transformations appears beside it. Check “create fourier sequence?” to keep that sequence for Drawing. Check “create circle sequence?” to keep the circle sequence. Leave both clear and the picture is only used in Pieces.</p>
+  <p>Choose a picture. A drawing at 500 transformations appears beside it. Type the answer if this picture has one. Check “create fourier sequence?” to keep that sequence. Check “create circle sequence?” to keep the circle sequence. Leave both clear and the picture is used in the mirror. Groups, and the box that turns off the example pictures, are under Manage images.</p>
   <p id="included"></p>
   <div class="drop" id="drop">
     <p>Drop pictures here, or choose them.</p>
@@ -92,9 +129,17 @@
 <script src="resources/pack.js"></script>
 <script src="resources/engine.js"></script>
 <script src="resources/circles.js"></script>
+<script src="importance/sources.js"></script>
+<script src="resources/glass.js"></script>
+<script src="importance/tapestry-warp.js"></script>
 <script>
 const DURATION_MS = 24000;
 const OFF_KEY = "fourier-pictionary-off";
+const GROUPS_KEY = "fourier-pictionary-groups";
+const GROUPS_OFF_KEY = "fourier-pictionary-groups-off";
+const EXAMPLES_KEY = "fourier-pictionary-examples";
+const REMOVED_KEY = "fourier-pictionary-removed";
+const META_KEY = "fourier-pictionary-meta";
 const MIN_CHAIN = 22;
 const STEP_MS = 250;
 const DRAW_SAMPLES = 180;
@@ -106,13 +151,21 @@ const ctx = board.getContext("2d", { willReadFrequently: true });
 const statusEl = document.getElementById("status");
 const whichEl = document.getElementById("which");
 const galleryEl = document.getElementById("gallery");
-const playButtons = ["prev", "next", "play", "stop", "shuffle", "reset", "reveal"].map((id) => document.getElementById(id));
+const playButtons = ["prev", "next", "play", "stop", "shuffle", "reveal", "step-back", "step-forward"].map((id) => document.getElementById(id));
+const answerEl = document.getElementById("answer");
 
 let pictures = [];
 let deck = [];
 let index = 0;
-let mode = "pieces";
+let mode = "mirror";
 let off = new Set();
+let groupNames = [];
+let groupsOff = new Set();
+let removed = new Set();
+let examplesOff = false;
+let meta = {};
+let scenes = [];
+let revealed = false;
 let curvesOf = {};
 let sequenceOf = {};
 let circlePiecesOf = {};
@@ -143,21 +196,90 @@ function base64ToBytes(encoded) {
   return bytes;
 }
 
-function loadOff() {
+function readList(key) {
   try {
-    const saved = JSON.parse(localStorage.getItem(OFF_KEY) || "[]");
-    off = new Set(Array.isArray(saved) ? saved : []);
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(saved) ? saved.filter((item) => typeof item === "string") : [];
   } catch (error) {
-    off = new Set();
+    return [];
+  }
+}
+
+function writeList(key, values) {
+  try {
+    localStorage.setItem(key, JSON.stringify([...values]));
+  } catch (error) {
+    /* A file page can refuse storage. The choice still works for this visit. */
+  }
+}
+
+function loadOff() {
+  off = new Set(readList(OFF_KEY));
+  groupNames = readList(GROUPS_KEY);
+  groupsOff = new Set(readList(GROUPS_OFF_KEY));
+  removed = new Set(readList(REMOVED_KEY));
+  examplesOff = localStorage.getItem(EXAMPLES_KEY) === "off";
+  try {
+    const saved = JSON.parse(localStorage.getItem(META_KEY) || "{}");
+    meta = saved && typeof saved === "object" ? saved : {};
+  } catch (error) {
+    meta = {};
   }
 }
 
 function saveOff() {
+  writeList(OFF_KEY, off);
+}
+
+function saveGroups() {
+  writeList(GROUPS_KEY, groupNames);
+  writeList(GROUPS_OFF_KEY, groupsOff);
+}
+
+function saveRemoved() {
+  writeList(REMOVED_KEY, removed);
+}
+
+function saveExamples() {
   try {
-    localStorage.setItem(OFF_KEY, JSON.stringify([...off]));
+    localStorage.setItem(EXAMPLES_KEY, examplesOff ? "off" : "on");
   } catch (error) {
-    /* A file page can refuse storage. The gallery still works for this visit. */
+    /* The box still works for this visit. */
   }
+}
+
+function saveMeta() {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch (error) {
+    /* Example answers stay for this visit. */
+  }
+}
+
+function applyMeta(entry) {
+  const saved = meta[pictureId(entry)] || {};
+  if (typeof saved.answer === "string") entry.answer = saved.answer;
+  if (Array.isArray(saved.groups)) entry.groups = pictureGroups({ groups: saved.groups });
+  else entry.groups = pictureGroups(entry);
+  if (typeof entry.answer !== "string") entry.answer = "";
+}
+
+function rememberMeta(entry) {
+  meta[pictureId(entry)] = {
+    answer: entry.answer || "",
+    groups: pictureGroups(entry),
+  };
+  saveMeta();
+}
+
+async function rememberEntry(entry) {
+  entry.groups = pictureGroups(entry);
+  entry.answer = entry.answer || "";
+  if (entry.example) {
+    rememberMeta(entry);
+    return;
+  }
+  await rememberPicture(entry);
 }
 
 function current() {
@@ -165,13 +287,22 @@ function current() {
   return pictures[deck[index]];
 }
 
+function inPlay(entry) {
+  const id = pictureId(entry);
+  if (removed.has(id)) return false;
+  if (entry.example && examplesOff) return false;
+  if (off.has(id)) return false;
+  const names = pictureGroups(entry);
+  if (names.length && names.every((name) => groupsOff.has(name))) return false;
+  if (mode === "drawing" && entry.fourier === false) return false;
+  if (mode === "circles" && entry.circles === false) return false;
+  return true;
+}
+
 function rebuildDeck(preferPool) {
   deck = [];
   for (let i = 0; i < pictures.length; i += 1) {
-    const entry = pictures[i];
-    if (off.has(pictureId(entry))) continue;
-    if (mode === "drawing" && entry.fourier === false) continue;
-    if (mode === "circles" && entry.circles === false) continue;
+    if (!inPlay(pictures[i])) continue;
     deck.push(i);
   }
   if (!deck.length) {
@@ -192,20 +323,20 @@ function setPlayEnabled(enabled) {
   });
 }
 
-function setMode(next) {
-  mode = next;
-  ["drawing", "circles", "pieces"].forEach((id) => {
-    document.getElementById(id).setAttribute("aria-pressed", String(mode === id));
-  });
-  const pieces = mode === "pieces";
-  document.getElementById("reset").hidden = !pieces;
-  document.getElementById("reveal").hidden = !pieces;
-  board.className = pieces ? "pieces" : "drawing";
+function setMode() {
+  mode = "mirror";
+  board.className = "";
 }
 
 function thumbnail(entry) {
   const id = pictureId(entry);
   if (thumbs[id]) return thumbs[id];
+  if (!entry.rgba) {
+    const waiting = document.createElement("canvas");
+    waiting.width = 96;
+    waiting.height = 64;
+    return waiting;
+  }
   const bytes = base64ToBytes(entry.rgba);
   const full = document.createElement("canvas");
   full.width = entry.w;
@@ -220,20 +351,115 @@ function thumbnail(entry) {
   return canvas;
 }
 
+function knownGroups() {
+  const names = groupNames.slice();
+  pictures.forEach((entry) => {
+    pictureGroups(entry).forEach((name) => {
+      if (!names.includes(name)) names.push(name);
+    });
+  });
+  return names;
+}
+
 function renderGallery() {
+  const open = galleryEl.classList.contains("open");
   galleryEl.replaceChildren();
-  pictures.forEach((entry, poolIndex) => {
-    const on = !off.has(pictureId(entry));
+  if (open) galleryEl.classList.add("open");
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const examplesLabel = document.createElement("label");
+  const examplesBox = document.createElement("input");
+  examplesBox.type = "checkbox";
+  examplesBox.checked = !examplesOff;
+  examplesBox.addEventListener("change", () => {
+    examplesOff = !examplesBox.checked;
+    saveExamples();
+    refreshGameKeepingPlace();
+  });
+  examplesLabel.append(examplesBox, document.createTextNode(" Example pictures"));
+  const examplesNote = document.createElement("span");
+  examplesNote.textContent = "Uncheck to leave out every picture that came with the game.";
+  bar.append(examplesLabel, examplesNote);
+  const groups = document.createElement("div");
+  groups.className = "groups";
+  knownGroups().forEach((name) => {
+    const included = !groupsOff.has(name);
     const button = document.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-pressed", String(on));
-    button.setAttribute("aria-label", `Picture ${poolIndex + 1}, ${on ? "on" : "off"}`);
-    const caption = document.createElement("span");
-    caption.textContent = on ? "On" : "Off";
-    button.append(thumbnail(entry), caption);
-    button.addEventListener("click", () => togglePicture(poolIndex));
-    galleryEl.append(button);
+    button.setAttribute("aria-pressed", String(included));
+    button.textContent = `${name}: ${included ? "Include" : "Exclude"}`;
+    button.addEventListener("click", () => {
+      if (groupsOff.has(name)) groupsOff.delete(name);
+      else groupsOff.add(name);
+      saveGroups();
+      refreshGameKeepingPlace();
+    });
+    groups.append(button);
   });
+  const groupInput = document.createElement("input");
+  groupInput.type = "text";
+  groupInput.placeholder = "New group";
+  groupInput.setAttribute("aria-label", "New group");
+  const addGroup = document.createElement("button");
+  addGroup.type = "button";
+  addGroup.textContent = "Add group";
+  addGroup.addEventListener("click", () => {
+    const name = groupInput.value.trim();
+    if (!name || groupNames.includes(name)) return;
+    groupNames.push(name);
+    saveGroups();
+    groupInput.value = "";
+    renderGallery();
+  });
+  groups.append(groupInput, addGroup);
+  const cards = document.createElement("div");
+  cards.className = "cards";
+  pictures.forEach((entry, poolIndex) => {
+    const id = pictureId(entry);
+    if (removed.has(id)) return;
+    const on = !off.has(id);
+    const card = document.createElement("article");
+    if (!on) card.className = "off";
+    const answer = document.createElement("input");
+    answer.type = "text";
+    answer.value = entry.answer || "";
+    answer.placeholder = "Answer";
+    answer.setAttribute("aria-label", `Answer for picture ${poolIndex + 1}`);
+    answer.addEventListener("change", async () => {
+      entry.answer = answer.value.trim();
+      answer.value = entry.answer;
+      await rememberEntry(entry);
+      if (revealed && current() && pictureId(current()) === id) showAnswer(entry);
+    });
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.textContent = on ? "On" : "Off";
+    toggle.setAttribute("aria-pressed", String(on));
+    toggle.addEventListener("click", () => togglePicture(poolIndex));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => removePicture(entry));
+    card.append(thumbnail(entry), answer, toggle, remove);
+    knownGroups().forEach((name) => {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = pictureGroups(entry).includes(name);
+      box.addEventListener("change", async () => {
+        const names = new Set(pictureGroups(entry));
+        if (box.checked) names.add(name);
+        else names.delete(name);
+        entry.groups = [...names];
+        await rememberEntry(entry);
+        refreshGameKeepingPlace();
+      });
+      label.append(box, document.createTextNode(" " + name));
+      card.append(label);
+    });
+    cards.append(card);
+  });
+  galleryEl.append(bar, groups, cards);
 }
 
 function togglePicture(poolIndex) {
@@ -261,16 +487,202 @@ function togglePicture(poolIndex) {
   else describe();
 }
 
+let warpDx = null;
+let warpDy = null;
+
+function warpFields() {
+  if (warpDx && warpDy) return true;
+  const map = window.TAPESTRY_WARP;
+  if (!map || !map.dx || !map.dy) return false;
+  const take = (text) => {
+    const raw = atob(text);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    return new Int16Array(bytes.buffer);
+  };
+  warpDx = take(map.dx);
+  warpDy = take(map.dy);
+  return warpDx.length === map.w * map.h && warpDy.length === map.w * map.h;
+}
+
+function wrapAnswer(words, widthOf, maxWidth) {
+  const lines = [];
+  let line = "";
+  words.forEach((word) => {
+    const next = line ? `${line} ${word}` : word;
+    if (line && widthOf(next) > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  });
+  if (line) lines.push(line);
+  return lines;
+}
+
+function fitAnswer(ctx, text, width, height) {
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0.03em";
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const maxWidth = width * 0.7;
+  const band = height * (0.9 - 1 / 3);
+  let size = Math.max(18, Math.round(width * 0.084));
+  const minSize = Math.max(12, Math.round(width * 0.04));
+  let lines = [text];
+  while (size >= minSize) {
+    ctx.font = `700 ${size}px Palatino, "Palatino Linotype", serif`;
+    const widthOf = (line) => ctx.measureText(line).width;
+    lines = wrapAnswer(words, widthOf, maxWidth);
+    const block = lines.length * size * 1.05;
+    const fits = lines.length <= 2 && lines.every((line) => widthOf(line) <= maxWidth) && block <= band;
+    if (fits || size === minSize) break;
+    size -= 1;
+  }
+  return { size, lines: lines.slice(0, 3) };
+}
+
+function drawAnswer(ctx, lines, size, width, height, fill) {
+  ctx.font = `700 ${size}px Palatino, "Palatino Linotype", serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = fill;
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0.03em";
+  const lineHeight = size * 1.05;
+  const block = lines.length * lineHeight;
+  let top = height * (2 / 3) - block / 2;
+  const low = height / 3;
+  const high = height * 0.9;
+  if (top < low) top = low;
+  if (top + block > high) top = Math.max(low, high - block);
+  lines.forEach((line, index) => {
+    ctx.fillText(line, width / 2, top + lineHeight * (index + 0.5));
+  });
+}
+
+function warpImage(image, width, height) {
+  const map = window.TAPESTRY_WARP;
+  if (!map || !warpFields()) return image;
+  const src = image.data;
+  const out = new Uint8ClampedArray(src.length);
+  const mw = map.w;
+  const mh = map.h;
+  const px = width / map.imageW;
+  const py = height / map.imageH;
+  for (let y = 0; y < height; y += 1) {
+    const my = Math.max(0, Math.min(mh - 1, ((y + 0.5) / height) * mh - 0.5));
+    const y0 = Math.floor(my);
+    const y1 = Math.min(mh - 1, y0 + 1);
+    const ty = my - y0;
+    const row0 = y0 * mw;
+    const row1 = y1 * mw;
+    const stay = 1 - ty;
+    for (let x = 0; x < width; x += 1) {
+      const mx = Math.max(0, Math.min(mw - 1, ((x + 0.5) / width) * mw - 0.5));
+      const x0 = Math.floor(mx);
+      const x1 = Math.min(mw - 1, x0 + 1);
+      const tx = mx - x0;
+      const stayX = 1 - tx;
+      const offX = ((warpDx[row0 + x0] * stayX + warpDx[row0 + x1] * tx) * stay
+        + (warpDx[row1 + x0] * stayX + warpDx[row1 + x1] * tx) * ty) * px;
+      const offY = ((warpDy[row0 + x0] * stayX + warpDy[row0 + x1] * tx) * stay
+        + (warpDy[row1 + x0] * stayX + warpDy[row1 + x1] * tx) * ty) * py;
+      const sx = x - offX;
+      const sy = y - offY;
+      if (sx < 0 || sy < 0 || sx >= width - 1 || sy >= height - 1) continue;
+      const sx0 = Math.floor(sx);
+      const sy0 = Math.floor(sy);
+      const fx = sx - sx0;
+      const fy = sy - sy0;
+      const ax = 1 - fx;
+      const ay = 1 - fy;
+      const i00 = (sy0 * width + sx0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + width * 4;
+      const i11 = i01 + 4;
+      const di = (y * width + x) * 4;
+      for (let channel = 0; channel < 4; channel += 1) {
+        out[di + channel] = (src[i00 + channel] * ax + src[i10 + channel] * fx) * ay
+          + (src[i01 + channel] * ax + src[i11 + channel] * fx) * fy;
+      }
+    }
+  }
+  return new ImageData(out, width, height);
+}
+
+function paintLayer(canvas, image, width, height) {
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  try {
+    context.putImageData(warpImage(image, width, height), 0, 0);
+  } catch (error) {
+    context.putImageData(image, 0, 0);
+  }
+}
+
+function paintScorch(text) {
+  const host = document.getElementById("tapestry").getBoundingClientRect();
+  if (host.width < 8 || host.height < 8) return;
+  const scale = Math.min(window.devicePixelRatio || 1, 1400 / host.width);
+  const width = Math.max(2, Math.round(host.width * scale));
+  const height = Math.max(2, Math.round(host.height * scale));
+  const straight = document.createElement("canvas");
+  straight.width = width;
+  straight.height = height;
+  const glow = document.createElement("canvas");
+  glow.width = width;
+  glow.height = height;
+  const ink = straight.getContext("2d");
+  const fit = fitAnswer(ink, text, width, height);
+  ink.filter = `blur(${Math.max(2, fit.size * 0.14)}px)`;
+  drawAnswer(ink, fit.lines, Math.round(fit.size * 1.08), width, height, "rgba(32, 12, 5, 0.9)");
+  ink.filter = "none";
+  drawAnswer(ink, fit.lines, fit.size, width, height, "#050201");
+  const ember = glow.getContext("2d");
+  ember.shadowColor = "rgba(255, 120, 40, 0.95)";
+  ember.shadowBlur = fit.size * 0.22;
+  drawAnswer(ember, fit.lines, fit.size, width, height, "rgba(255, 186, 110, 0.9)");
+  ember.shadowColor = "rgba(124, 58, 237, 0.75)";
+  ember.shadowBlur = fit.size * 0.48;
+  drawAnswer(ember, fit.lines, fit.size, width, height, "rgba(255, 236, 214, 0.22)");
+  paintLayer(document.getElementById("answer-char"), ink.getImageData(0, 0, width, height), width, height);
+  paintLayer(document.getElementById("answer-ember"), ember.getImageData(0, 0, width, height), width, height);
+}
+
+function showAnswer(entry) {
+  const answer = entry && entry.answer ? entry.answer.trim() : "";
+  if (!answer) {
+    answerEl.hidden = true;
+    answerEl.removeAttribute("aria-label");
+    return;
+  }
+  answerEl.setAttribute("aria-label", answer);
+  paintScorch(answer);
+  answerEl.hidden = false;
+}
+
+window.addEventListener("resize", () => {
+  if (answerEl.hidden) return;
+  showAnswer(current());
+});
+
+document.querySelector("#tapestry img").addEventListener("load", () => {
+  if (answerEl.hidden) return;
+  showAnswer(current());
+});
+
 function describe() {
   const entry = current();
   if (!pictures.length) {
     whichEl.textContent = "";
+    answerEl.hidden = true;
+    document.body.classList.add("needs-note");
     statusEl.textContent = "No pictures in the game yet.";
     return;
   }
   if (!entry) {
     whichEl.textContent = "";
-    const anyOn = pictures.some((item) => !off.has(pictureId(item)));
+    answerEl.hidden = true;
+    document.body.classList.add("needs-note");
+    const anyOn = pictures.some((item) => !removed.has(pictureId(item)) && !(item.example && examplesOff) && !off.has(pictureId(item)));
     statusEl.textContent = mode === "drawing" && anyOn
       ? "No Fourier drawings are turned on."
       : mode === "circles" && anyOn
@@ -278,7 +690,23 @@ function describe() {
         : "Every picture is turned off.";
     return;
   }
+  document.body.classList.remove("needs-note");
   whichEl.textContent = `${index + 1} of ${deck.length}`;
+  if (revealed) {
+    showAnswer(entry);
+    statusEl.textContent = "The picture is whole.";
+    return;
+  }
+  answerEl.hidden = true;
+  if (mode === "mirror") {
+    if (!glassReady()) {
+      statusEl.textContent = "Scoring the pixels.";
+      return;
+    }
+    const motion = running ? "Playing" : paused ? "Paused" : "Paused";
+    statusEl.textContent = `${glassCaption()}. ${motion}.`;
+    return;
+  }
   if (mode === "drawing") {
     if (entry.fourier === true) {
       const bitmaps = sequenceOf[pictureId(entry)];
@@ -553,13 +981,25 @@ function reset() {
 }
 
 function reveal() {
-  if (mode !== "pieces" || !cells) return;
+  const entry = current();
+  if (!entry) return;
+  if (mode === "mirror" && !glassReady()) return;
   halt();
+  running = false;
   paused = false;
-  for (let slot = 0; slot < cells; slot += 1) at[slot] = slot;
-  rebuildWrong();
-  paint();
+  revealed = true;
+  if (mode === "pieces" && cells) {
+    for (let slot = 0; slot < cells; slot += 1) at[slot] = slot;
+    rebuildWrong();
+    paint();
+  } else if (mode === "mirror" && glassReady()) glassShowClear();
+  else paintClear();
   describe();
+  if (!answerEl.hidden) {
+    answerEl.classList.remove("strike");
+    void answerEl.offsetWidth;
+    answerEl.classList.add("strike");
+  }
 }
 
 function blurAxis(src, width, height, horizontal) {
@@ -1468,20 +1908,38 @@ function renderCircleFrames(rgba, entry, onFrame) {
   return next(0);
 }
 
-function show(nextIndex) {
+async function show(nextIndex) {
   if (!deck.length) {
     describe();
     return;
   }
   halt();
   paused = false;
-  job += 1;
+  revealed = false;
+  answerEl.classList.remove("strike");
+  if (mode === "mirror") glassPixels = null;
+  const mine = job + 1;
+  job = mine;
   index = (nextIndex + deck.length) % deck.length;
   const entry = current();
-  if (mode === "pieces") showPieces(entry);
+  describe();
+  await ensureRaster(entry);
+  if (mine !== job) return;
+  if (mode === "mirror") await showMirror(entry, mine);
+  else if (mode === "pieces") showPieces(entry);
   else if (mode === "circles") showCircles(entry);
   else showDrawing(entry);
+  if (mine !== job) return;
   describe();
+}
+
+async function showMirror(entry, mine) {
+  glassPixels = null;
+  statusEl.textContent = "Scoring the pixels.";
+  await yieldFrame();
+  if (mine !== job) return;
+  glassPrepare(base64ToBytes(entry.rgba), entry.w, entry.h, pictureId(entry));
+  glassPaint();
 }
 
 function shuffleDeck() {
@@ -1498,6 +1956,18 @@ function shuffleDeck() {
 function play() {
   const entry = current();
   if (!entry) return;
+  if (mode === "mirror") {
+    if (!glassReady()) return;
+    revealed = false;
+    if (glassAtEnd()) glassRestart();
+    if (running) return;
+    running = true;
+    paused = false;
+    glassRevealMs = 0;
+    glassPaint();
+    describe();
+    return;
+  }
   if (mode === "pieces") {
     if (!cells) return;
     if (!wrong.length) scramble();
@@ -1555,10 +2025,24 @@ function play() {
 }
 
 function stop() {
-  if (!running) return;
+  if (!running && mode !== "mirror") return;
   halt();
+  running = false;
   paused = true;
+  if (mode === "mirror") glassRevealMs = 0;
   describe();
+}
+
+function paintClear() {
+  const entry = current();
+  if (!entry || !entry.rgba) return;
+  const source = sourceCanvas(entry);
+  const dw = board.width;
+  const dh = board.height;
+  const scale = Math.max(dw / entry.w, dh / entry.h);
+  const sw = dw / scale;
+  const sh = dh / scale;
+  ctx.drawImage(source, (entry.w - sw) / 2, (entry.h - sh) / 2, sw, sh, 0, 0, dw, dh);
 }
 
 document.getElementById("prev").addEventListener("click", () => show(index - 1));
@@ -1566,31 +2050,36 @@ document.getElementById("next").addEventListener("click", () => show(index + 1))
 document.getElementById("play").addEventListener("click", play);
 document.getElementById("stop").addEventListener("click", stop);
 document.getElementById("shuffle").addEventListener("click", shuffleDeck);
-document.getElementById("reset").addEventListener("click", reset);
 document.getElementById("reveal").addEventListener("click", reveal);
 document.getElementById("pictures").addEventListener("click", () => {
   const open = galleryEl.classList.toggle("open");
   document.getElementById("pictures").setAttribute("aria-expanded", String(open));
 });
-function switchMode(next) {
-  if (mode === next) return;
-  const keep = current() ? pictures.indexOf(current()) : null;
-  setMode(next);
-  rebuildDeck(keep);
-  renderGallery();
-  if (!deck.length) {
-    halt();
-    setPlayEnabled(false);
+document.getElementById("step-back").addEventListener("click", () => {
+  if (mode !== "mirror" || !glassStep(-1)) return;
+  running = false;
+  paused = true;
+  revealed = false;
+  glassPaint();
+  describe();
+});
+document.getElementById("step-forward").addEventListener("click", () => {
+  if (mode !== "mirror" || !glassStep(1)) return;
+  running = false;
+  paused = true;
+  revealed = false;
+  glassPaint();
+  describe();
+});
+setInterval(() => {
+  if (adding() || mode !== "mirror" || revealed) return;
+  const tick = glassTick(true, running);
+  if (tick === "end") {
+    running = false;
+    paused = true;
     describe();
-    return;
-  }
-  setPlayEnabled(true);
-  show(index);
-}
-
-document.getElementById("drawing").addEventListener("click", () => switchMode("drawing"));
-document.getElementById("circles").addEventListener("click", () => switchMode("circles"));
-document.getElementById("pieces").addEventListener("click", () => switchMode("pieces"));
+  } else if (tick === "step") describe();
+}, 32);
 function spaceTypes(event) {
   const tag = event.target && event.target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA";
@@ -1708,11 +2197,123 @@ function adding() {
 }
 
 function applyView() {
+  document.body.classList.toggle("adding", adding());
   document.getElementById("game-view").hidden = adding();
   document.getElementById("add-view").hidden = !adding();
   document.getElementById("which").hidden = adding();
-  document.getElementById("title").textContent = adding() ? "Add pictures" : "Fourier Pictionary";
-  document.title = adding() ? "Add pictures" : "Fourier Pictionary";
+  document.getElementById("title").textContent = adding() ? "Add Images" : "Fourier Pictionary";
+  document.title = adding() ? "Add Images" : "Fourier Pictionary";
+}
+
+async function buildScenes() {
+  scenes = (window.SOURCES || []).map((jpeg, sceneIndex) => {
+    const entry = {
+      id: `scene-${String(sceneIndex + 1).padStart(2, "0")}`,
+      example: true,
+      jpeg,
+      w: 2,
+      h: 2,
+      rgba: "",
+      terms: 90,
+      answer: "",
+      groups: [],
+    };
+    applyMeta(entry);
+    return entry;
+  });
+}
+
+function assemblePictures() {
+  (window.PACK || []).forEach((entry) => {
+    entry.example = true;
+    applyMeta(entry);
+  });
+  const mine = (window.ADDED || []).map((entry) => {
+    entry.example = false;
+    entry.answer = entry.answer || "";
+    entry.groups = pictureGroups(entry);
+    return entry;
+  });
+  pictures = scenes.concat(window.PACK || [], mine);
+}
+
+function blobUrl(encoded, type) {
+  return URL.createObjectURL(new Blob([base64ToBytes(encoded)], { type }));
+}
+
+function decodeImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("image"));
+    image.src = url;
+  });
+}
+
+async function ensureRaster(entry) {
+  if (entry.rgba || !entry.jpeg) return;
+  const url = blobUrl(entry.jpeg, "image/jpeg");
+  try {
+    const image = await decodeImage(url);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    entry.w = canvas.width;
+    entry.h = canvas.height;
+    entry.rgba = bytesToBase64(context.getImageData(0, 0, entry.w, entry.h).data);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function warmThumbs() {
+  for (let i = 0; i < scenes.length; i += 1) {
+    const entry = scenes[i];
+    const id = pictureId(entry);
+    if (thumbs[id]) continue;
+    const url = blobUrl(entry.jpeg, "image/jpeg");
+    try {
+      const image = await decodeImage(url);
+      const scale = 96 / Math.max(image.naturalWidth, image.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      thumbs[id] = canvas;
+      if (galleryEl.classList.contains("open") && i % 5 === 4) renderGallery();
+    } catch (error) {
+      /* This example stays blank in the list. */
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    await yieldFrame();
+  }
+  if (galleryEl.classList.contains("open")) renderGallery();
+}
+
+async function removePicture(entry) {
+  const id = pictureId(entry);
+  if (entry.example) {
+    removed.add(id);
+    saveRemoved();
+  } else {
+    await forgetPicture(id);
+    fileAdded = fileAdded.filter((item) => pictureId(item) !== id);
+    const gone = sequenceOf[id];
+    if (gone) gone.forEach((bitmap) => bitmap.close());
+    delete sequenceOf[id];
+    const goneCircles = circleFramesOf[id];
+    if (goneCircles) goneCircles.forEach((bitmap) => bitmap.close());
+    delete circleFramesOf[id];
+    delete circlePiecesOf[id];
+    delete curvesOf[id];
+    await applyStored();
+    notifyPool();
+  }
+  if (started) refreshGameKeepingPlace();
+  else renderGallery();
 }
 
 async function applyStored() {
@@ -1721,7 +2322,7 @@ async function applyStored() {
   fileAdded.forEach((entry) => map.set(pictureId(entry), entry));
   stored.forEach((entry) => map.set(entry.id || pictureId(entry), entry));
   window.ADDED = [...map.values()].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-  pictures = gamePool();
+  assemblePictures();
 }
 
 function notifyPool() {
@@ -1748,8 +2349,7 @@ function startGame() {
   if (started) return;
   started = true;
   loadOff();
-  const opening = location.hash === "#drawing" ? "drawing" : location.hash === "#circles" ? "circles" : "pieces";
-  setMode(opening);
+  setMode();
   rebuildDeck(null);
   renderGallery();
   if (!deck.length) {
@@ -1807,9 +2407,9 @@ function raster(image, terms) {
 }
 
 function renderAdder() {
-  const included = (window.PACK || []).length;
+  const included = scenes.length + (window.PACK || []).length;
   document.getElementById("included").textContent = included
-    ? `${included} included pictures are already in the game, at 90 transformations.`
+    ? `${included} example pictures come with the game. The Example pictures box under Manage images turns them all off.`
     : "";
   addedBox.replaceChildren();
   const extras = window.ADDED || [];
@@ -1824,7 +2424,18 @@ function renderAdder() {
     input.addEventListener("change", async () => {
       entry.terms = pictureTerms({ terms: input.value });
       input.value = String(entry.terms);
-      await rememberPicture(entry);
+      await rememberEntry(entry);
+      notifyPool();
+    });
+    const answer = document.createElement("input");
+    answer.type = "text";
+    answer.value = entry.answer || "";
+    answer.placeholder = "Answer";
+    answer.setAttribute("aria-label", "Answer");
+    answer.addEventListener("change", async () => {
+      entry.answer = answer.value.trim();
+      answer.value = entry.answer;
+      await rememberEntry(entry);
       notifyPool();
     });
     const remove = document.createElement("button");
@@ -1852,10 +2463,10 @@ function renderAdder() {
       const kept = [];
       if (entry.fourier === true) kept.push("Fourier sequence");
       if (entry.circles === true) kept.push("Circle sequence");
-      note.textContent = kept.length ? kept.join(". ") : "Pieces only";
-      card.append(thumbnail(entry), note, remove);
+      note.textContent = kept.length ? kept.join(". ") : "Mirror";
+      card.append(thumbnail(entry), answer, note, remove);
     } else {
-      card.append(thumbnail(entry), input, remove);
+      card.append(thumbnail(entry), answer, input, remove);
     }
     addedBox.append(card);
   });
@@ -1894,6 +2505,10 @@ async function stageImage(image) {
   box.type = "checkbox";
   box.checked = false;
   box.disabled = !drawable;
+  const answer = document.createElement("input");
+  answer.type = "text";
+  answer.placeholder = "Answer";
+  answer.setAttribute("aria-label", "Answer");
   const label = document.createElement("label");
   label.append(box, document.createTextNode(" create fourier sequence?"));
   const circleBox = document.createElement("input");
@@ -1902,9 +2517,9 @@ async function stageImage(image) {
   const circleLabel = document.createElement("label");
   circleLabel.append(circleBox, document.createTextNode(" create circle sequence?"));
   const card = document.createElement("article");
-  card.append(pictureCap, drawingCap, source, drawing, label, circleLabel);
+  card.append(pictureCap, drawingCap, source, drawing, answer, label, circleLabel);
   pendingBox.append(card);
-  pending.push({ entry, curves, box, circleBox, rgba: bytes });
+  pending.push({ entry, curves, box, circleBox, answer, rgba: bytes });
 }
 
 async function stageFiles(fileList) {
@@ -1951,6 +2566,8 @@ async function commitPending() {
     const makeCircles = item.circleBox.checked;
     item.entry.fourier = make;
     item.entry.circles = makeCircles;
+    item.entry.answer = item.answer.value.trim();
+    item.entry.groups = [];
     item.entry.terms = make ? 500 : 90;
     try {
       let blobs = null;
@@ -1989,7 +2606,7 @@ async function commitPending() {
     if (circleSequences) kept.push(circleSequences === 1 ? "a circle sequence" : `${circleSequences} circle sequences`);
     addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}, with ${kept.join(" and ")}.`;
   } else if (added) {
-    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"} for Pieces.`;
+    addStatus.textContent = `Added ${added} picture${added === 1 ? "" : "s"}.`;
   }
 }
 
@@ -2053,15 +2670,19 @@ window.addEventListener("hashchange", () => {
 });
 
 loadAdded().then(async () => {
+  loadOff();
+  buildScenes();
+  glassBind(board, ctx);
   fileAdded = (window.ADDED || []).slice();
   try {
     await applyStored();
   } catch (error) {
-    pictures = gamePool();
+    assemblePictures();
   }
   applyView();
   if (adding()) renderAdder();
   else startGame();
+  warmThumbs();
 });
 </script>
 </body>
